@@ -51,3 +51,14 @@ jobs:
           test -s /tmp/lote.csv
           test -s /tmp/corrigidas/aula-01.srt
           grep -q "align:center" /tmp/corrigidas/aula-02.vtt
+      - name: Run v3 demo with SARIF and split
+        shell: bash
+        run: |
+          set +e
+          captionqc examples/v3.srt --sarif /tmp/v3.sarif --fix /tmp/v3.fixed.srt --split-long
+          code=$?
+          set -e
+          test "$code" -eq 1
+          python -c "import json; data=json.load(open('/tmp/v3.sarif')); assert data['version'] == '2.1.0'; assert data['runs'][0]['results']"
+          grep -q "Depois mostramos" /tmp/v3.fixed.srt
+          test "$(grep -c -- '-->' /tmp/v3.fixed.srt)" -eq 4

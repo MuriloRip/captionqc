@@ -1,0 +1,4 @@
+source,format,cue,identifier,settings,start_ms,end_ms,duration_ms,gap_to_next_ms,line_count,max_chars_per_line,char_count,cps,status,issue_codes,issues,text,file_error
+v3.srt,srt,1,,,1000,3500,2500,500,1,35,35,14.0,warning,all_caps_text,"texto quase todo em maiúsculas, o que dificulta distinguir o formato das palavras",ESTA FRASE ESTÁ TODA EM MAIÚSCULAS.,
+v3.srt,srt,2,,,4000,6500,2500,500,1,35,35,14.0,warning,repeated_cue,repete o texto da legenda anterior sem mudança visível,Esta frase está toda em maiúsculas.,
+v3.srt,srt,3,,,7000,15000,8000,,1,125,125,15.62,error,duration_long;line_too_long,"duração de 8000 ms, acima do recomendado de 7000 ms | linha com 125 caracteres, acima do limite de 50",Primeiro explicamos o problema com calma e contexto suficiente. Depois mostramos a solução completa sem correr com a leitura.,

@@ -25,6 +25,7 @@ from .core import (
     render_csv,
     render_html,
     render_json,
+    render_sarif,
 )
 
 CAPTION_SUFFIXES = {".srt", ".vtt"}
@@ -35,7 +36,7 @@ def build_parser() -> argparse.ArgumentParser:
         prog="captionqc",
         description=(
             "Valida legibilidade de legendas .srt/.vtt, de um arquivo ou de "
-            "um diretório inteiro, e gera relatório em texto, JSON, HTML ou CSV."
+            "um diretório inteiro, e gera relatório em texto, JSON, HTML, CSV ou SARIF."
         ),
     )
     parser.add_argument(
@@ -59,10 +60,19 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--json", metavar="ARQUIVO", help="grava o relatório JSON neste arquivo")
     parser.add_argument("--html", metavar="ARQUIVO", help="grava o relatório HTML neste arquivo")
     parser.add_argument("--csv", metavar="ARQUIVO", help="grava o relatório CSV neste arquivo")
+    parser.add_argument("--sarif", metavar="ARQUIVO", help="grava o relatório SARIF 2.1.0 neste arquivo")
     parser.add_argument(
         "--fix",
         metavar="ARQUIVO",
         help="grava uma cópia corrigida de um único arquivo de entrada",
+    )
+    parser.add_argument(
+        "--split-long",
+        action="store_true",
+        help=(
+            "com --fix/--fix-dir, divide legenda longa demais em duas só "
+            "quando há ponto natural e tempo suficiente para as duas partes"
+        ),
     )
     parser.add_argument(
         "--fix-dir",
@@ -189,10 +199,12 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("em lote, use --fix-dir em vez de --fix")
     if args.fix and args.fix_dir:
         parser.error("use --fix ou --fix-dir, não os dois")
+    if args.split_long and not (args.fix or args.fix_dir):
+        parser.error("--split-long exige --fix ou --fix-dir")
 
     input_resolved = {path.resolve() for path, _ in inputs}
     output_paths = [
-        Path(value) for value in (args.json, args.html, args.csv, args.fix) if value
+        Path(value) for value in (args.json, args.html, args.csv, args.sarif, args.fix) if value
     ]
     resolved_outputs = [output.resolve() for output in output_paths]
     if input_resolved & set(resolved_outputs):
@@ -251,6 +263,15 @@ def main(argv: list[str] | None = None) -> int:
             f"ilegíveis {summary['file_counts']['unreadable']} · "
             f"resultado: {summary['status']}"
         )
+        for file_summary in summary["file_summaries"]:
+            worst = "; ".join(
+                f"#{cue['index']} {','.join(cue['issue_codes'])}"
+                for cue in file_summary["worst_cues"]
+            ) or "sem problemas"
+            print(
+                f"  resumo {file_summary['source']}: "
+                f"{file_summary['status']} · piores: {worst}"
+            )
     else:
         report = _public(audited[0])
 
@@ -264,6 +285,9 @@ def main(argv: list[str] | None = None) -> int:
         if args.csv:
             Path(args.csv).write_text(render_csv(report), encoding="utf-8")
             print(f"relatório CSV: {args.csv}")
+        if args.sarif:
+            Path(args.sarif).write_text(render_sarif(report), encoding="utf-8")
+            print(f"relatório SARIF: {args.sarif}")
         if args.fix:
             item = audited[0]
             if item.get("error"):
@@ -272,7 +296,7 @@ def main(argv: list[str] | None = None) -> int:
                     file=sys.stderr,
                 )
                 return 2
-            fixed, notes = apply_safe_fixes(item["_cues"], thresholds)
+            fixed, notes = apply_safe_fixes(item["_cues"], thresholds, split_long=args.split_long)
             Path(args.fix).write_text(
                 render_captions(fixed, item["format"]), encoding="utf-8"
             )
@@ -287,7 +311,7 @@ def main(argv: list[str] | None = None) -> int:
                     continue
                 target = fix_dir / item["source"]
                 target.parent.mkdir(parents=True, exist_ok=True)
-                fixed, notes = apply_safe_fixes(item["_cues"], thresholds)
+                fixed, notes = apply_safe_fixes(item["_cues"], thresholds, split_long=args.split_long)
                 target.write_text(
                     render_captions(fixed, item["format"]), encoding="utf-8"
                 )

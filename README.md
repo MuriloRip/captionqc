@@ -33,18 +33,20 @@ Um arquivo:
 
 ```bash
 captionqc legenda.srt
-captionqc legenda.srt --json relatorio.json --html relatorio.html --csv relatorio.csv
+captionqc legenda.srt --json relatorio.json --html relatorio.html --csv relatorio.csv --sarif relatorio.sarif
 captionqc legenda.vtt --fix legenda-corrigida.vtt
 ```
 
 Um diretório inteiro, com busca recursiva por `.srt` e `.vtt`:
 
 ```bash
-captionqc legendas/ --json lote.json --html lote.html --csv lote.csv
+captionqc legendas/ --json lote.json --html lote.html --csv lote.csv --sarif lote.sarif
 captionqc legendas/ --fix-dir corrigidas/
 ```
 
-No lote, o relatório traz o resultado de cada arquivo e o total. Arquivo
+No lote, o relatório traz o resultado de cada arquivo e o total. Terminal,
+JSON e HTML incluem um resumo por arquivo com contagens e até três piores
+legendas, para começar a revisão pelo que está mais problemático. Arquivo
 ilegível não interrompe os outros: ele entra no relatório como ilegível e o
 código de saída final é 2. As cópias de `--fix-dir` espelham os caminhos
 relativos, então `legendas/modulo1/aula.srt` vira
@@ -87,11 +89,14 @@ A pasta `examples/` traz material para testar sem procurar legenda:
 - `examples/demo.vtt`: exemplo limpo.
 - `examples/lote/`: dois arquivos para auditoria em lote, um deles VTT com
   identificador e posicionamento.
+- `examples/v3.srt`: maiúsculas, repetição consecutiva e uma legenda longa
+  que pode ser dividida com `--split-long`.
 
 ```bash
 captionqc examples/demo.srt --json demo/report.json --html demo/report.html --csv demo/report.csv --fix demo/demo.fixed.srt
 captionqc examples/demo.vtt
-captionqc examples/lote --profile curso --json demo/lote-report.json --csv demo/lote-report.csv
+captionqc examples/lote --profile curso --json demo/lote-report.json --html demo/lote-report.html --csv demo/lote-report.csv --sarif demo/lote-report.sarif
+captionqc examples/v3.srt --sarif demo/v3-report.sarif --fix demo/v3.fixed.srt --split-long
 ```
 
 No SRT de demonstração são 3 legendas ok, 1 alerta e 2 erros: uma legenda
@@ -112,6 +117,13 @@ motivo. No perfil padrão:
 | Caracteres por linha | > 42 | > 50 |
 | Intervalo até a próxima | < 80 ms | sobreposição |
 | Texto e ordem | fora de ordem | texto vazio |
+| Repetição | mesmo texto da legenda anterior | — |
+| Maiúsculas | frase longa quase toda em maiúsculas | — |
+
+Repetição compara o texto visível ignorando caixa e espaços repetidos, mas
+só entre legendas consecutivas. Maiúsculas só alerta quando há pelo menos
+três palavras, doze letras e 90% das letras em caixa alta; sigla ou rótulo
+curto não é tratado como frase gritada.
 
 Caracteres por segundo conta o texto visível, sem tags de marcação, incluindo
 espaços entre palavras e excluindo quebras de linha. Combinação inválida de
@@ -123,7 +135,8 @@ No terminal sai um resumo por arquivo e a lista de problemas. O JSON guarda
 perfil, limites usados, resumo e os dados de cada legenda; no lote, guarda
 também a lista de arquivos. O HTML é um arquivo único, sem JavaScript. O CSV
 tem uma linha por legenda, com código de cada problema, para abrir em
-planilha e filtrar.
+planilha e filtrar. O SARIF 2.1.0 leva os mesmos achados para ferramentas de
+CI e revisão de código, com regra, nível, arquivo, legenda e tempos.
 
 | Código | Significado |
 | ---: | --- |
@@ -141,13 +154,23 @@ Com `--fix` ou `--fix-dir`, o CaptionQC grava outro arquivo aplicando apenas:
 - ordenar as legendas pelo tempo de início;
 - normalizar espaços repetidos, bordas e linhas vazias;
 - remover sobreposição simples encurtando o fim da legenda anterior, de
-  preferência deixando o intervalo mínimo configurado.
+  preferência deixando o intervalo mínimo configurado;
+- com `--split-long`, dividir uma legenda longa demais em duas no ponto
+  natural de pontuação, repartindo o tempo proporcionalmente ao texto.
+
+A divisão é sempre opt-in: `--split-long` exige `--fix` ou `--fix-dir` e não
+acontece na auditoria comum. Ela só divide quando existe pontuação natural,
+não há tags no texto, cada parte cabe nas linhas recomendadas e as duas
+mantêm duração mínima recomendada, intervalo mínimo e velocidade de leitura
+recomendada. Sem essas condições, a legenda fica intacta. O texto não é
+reescrito; só ganha uma fronteira de legenda e quebras de linha.
 
 No WebVTT, identificador da legenda e posicionamento/estilo (`cue settings`,
-como `align:center` ou `line:90%`) são preservados na cópia. Ele não reescreve
-texto, não quebra linha por conta própria e não tenta ressincronizar com a
-fala. Quando remover a sobreposição zeraria a duração, a legenda fica como
-está e o problema continua no relatório. Saída nunca sobrescreve a entrada.
+como `align:center` ou `line:90%`) são preservados na cópia. Na divisão, a
+segunda parte recebe identificador derivado para não duplicar o original.
+Ele não tenta ressincronizar com a fala. Quando remover a sobreposição
+zeraria a duração, a legenda fica como está e o problema continua no
+relatório. Saída nunca sobrescreve a entrada.
 
 ## Limites
 
@@ -165,7 +188,7 @@ python3 -m unittest discover -s tests -v
 ```
 
 A CI roda os testes em Python 3.10, 3.11 e 3.12, instala o pacote e executa
-os exemplos, incluindo o lote. Para contribuir, veja
+os exemplos, incluindo lote, SARIF e divisão opt-in. Para contribuir, veja
 [CONTRIBUTING.md](CONTRIBUTING.md). Mudanças por versão estão no
 [CHANGELOG.md](CHANGELOG.md); relatos de segurança seguem
 [SECURITY.md](SECURITY.md).

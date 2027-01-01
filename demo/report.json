@@ -1,6 +1,6 @@
 {
   "tool": "CaptionQC",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "profile": "padrao",
   "source": "demo.srt",
   "format": "srt",
@@ -23,7 +23,43 @@
       "warning": 1,
       "error": 2
     },
-    "status": "error"
+    "status": "error",
+    "worst_cues": [
+      {
+        "index": 2,
+        "status": "error",
+        "start_ms": 4000,
+        "end_ms": 5000,
+        "cps": 69.0,
+        "issue_codes": [
+          "cps_too_high",
+          "line_too_long"
+        ],
+        "text": "Esta frase é longa demais para ser lida em apenas um segundo de tela."
+      },
+      {
+        "index": 3,
+        "status": "error",
+        "start_ms": 5500,
+        "end_ms": 8000,
+        "cps": 12.8,
+        "issue_codes": [
+          "overlap"
+        ],
+        "text": "Esta legenda sobrepõe a próxima."
+      },
+      {
+        "index": 4,
+        "status": "warning",
+        "start_ms": 7500,
+        "end_ms": 10000,
+        "cps": 16.4,
+        "issue_codes": [
+          "gap_too_short"
+        ],
+        "text": "E esta começa antes da anterior terminar."
+      }
+    ]
   },
   "cues": [
     {

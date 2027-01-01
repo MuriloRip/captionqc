@@ -1,6 +1,6 @@
 {
   "tool": "CaptionQC",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "profile": "curso",
   "thresholds": {
     "max_cps_warning": 17.0,
@@ -28,12 +28,64 @@
       "error": 1,
       "unreadable": 0
     },
-    "status": "error"
+    "status": "error",
+    "file_summaries": [
+      {
+        "source": "aula-01.srt",
+        "format": "srt",
+        "status": "error",
+        "total_cues": 2,
+        "counts": {
+          "ok": 1,
+          "warning": 0,
+          "error": 1
+        },
+        "worst_cues": [
+          {
+            "index": 2,
+            "status": "error",
+            "start_ms": 4000,
+            "end_ms": 5000,
+            "cps": 51.0,
+            "issue_codes": [
+              "duration_short",
+              "cps_too_high",
+              "line_too_long"
+            ],
+            "text": "Frase longa demais para um segundo só de tela aqui."
+          }
+        ]
+      },
+      {
+        "source": "aula-02.vtt",
+        "format": "vtt",
+        "status": "warning",
+        "total_cues": 2,
+        "counts": {
+          "ok": 1,
+          "warning": 1,
+          "error": 0
+        },
+        "worst_cues": [
+          {
+            "index": 2,
+            "status": "warning",
+            "start_ms": 4000,
+            "end_ms": 6500,
+            "cps": 18.4,
+            "issue_codes": [
+              "cps_high"
+            ],
+            "text": "Nesta aula, vamos começar / com calma e clareza."
+          }
+        ]
+      }
+    ]
   },
   "files": [
     {
       "tool": "CaptionQC",
-      "version": "2.0.0",
+      "version": "3.0.0",
       "profile": "curso",
       "source": "aula-01.srt",
       "format": "srt",
@@ -56,7 +108,22 @@
           "warning": 0,
           "error": 1
         },
-        "status": "error"
+        "status": "error",
+        "worst_cues": [
+          {
+            "index": 2,
+            "status": "error",
+            "start_ms": 4000,
+            "end_ms": 5000,
+            "cps": 51.0,
+            "issue_codes": [
+              "duration_short",
+              "cps_too_high",
+              "line_too_long"
+            ],
+            "text": "Frase longa demais para um segundo só de tela aqui."
+          }
+        ]
       },
       "cues": [
         {
@@ -115,7 +182,7 @@
     },
     {
       "tool": "CaptionQC",
-      "version": "2.0.0",
+      "version": "3.0.0",
       "profile": "curso",
       "source": "aula-02.vtt",
       "format": "vtt",
@@ -138,7 +205,20 @@
           "warning": 1,
           "error": 0
         },
-        "status": "warning"
+        "status": "warning",
+        "worst_cues": [
+          {
+            "index": 2,
+            "status": "warning",
+            "start_ms": 4000,
+            "end_ms": 6500,
+            "cps": 18.4,
+            "issue_codes": [
+              "cps_high"
+            ],
+            "text": "Nesta aula, vamos começar / com calma e clareza."
+          }
+        ]
       },
       "cues": [
         {

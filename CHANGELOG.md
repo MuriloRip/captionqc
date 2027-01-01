@@ -3,6 +3,30 @@
 Todas as mudanças relevantes do CaptionQC ficam registradas aqui. O projeto
 segue [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
+## [3.0.0] - 2027-01-01
+
+### Adicionado
+
+- Relatório SARIF 2.1.0 com `--sarif`, incluindo regra, nível, arquivo,
+  legenda, tempos e impressão estável de cada achado para ferramentas de CI
+  e revisão de código.
+- Resumo por arquivo no lote, no terminal, no JSON e no HTML, com contagens
+  e até três piores legendas de cada arquivo.
+- Alertas para legenda repetida consecutivamente e para texto longo quase
+  todo em maiúsculas. Siglas e rótulos curtos não entram na regra de
+  maiúsculas.
+- Divisão opcional de legenda longa demais com `--split-long`, junto de
+  `--fix` ou `--fix-dir`. A divisão só acontece em ponto natural de
+  pontuação, sem marcação no texto, quando as duas partes mantêm duração,
+  intervalo e velocidade de leitura recomendados.
+
+### Compatibilidade
+
+- Comandos, códigos de saída e campos existentes continuam valendo. O JSON
+  ganhou `summary.worst_cues` e, no lote,
+  `summary.file_summaries`. As novas regras são alertas, portanto não mudam
+  sozinhas o código de saída. A divisão nunca acontece sem `--split-long`.
+
 ## [2.0.0] - 2027-01-01
 
 ### Adicionado

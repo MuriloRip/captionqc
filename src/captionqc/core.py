@@ -6,6 +6,7 @@ floating-point drift in overlap/gap calculations.
 from __future__ import annotations
 
 import csv
+import hashlib
 import html
 import io
 import json
@@ -277,6 +278,26 @@ def parse_captions(content: str, fmt: str) -> list[Cue]:
     return cues
 
 
+
+def _normalized_visible_text(cue: Cue) -> str:
+    return re.sub(r"\s+", " ", cue.visible_text).strip().casefold()
+
+
+def _all_caps_issue(cue: Cue) -> Issue | None:
+    text = cue.visible_text
+    letters = [char for char in text if char.isalpha()]
+    words = re.findall(r"[^\W\d_]+", text, flags=re.UNICODE)
+    if len(letters) < 12 or len(words) < 3:
+        return None
+    uppercase = sum(char.isupper() for char in letters)
+    if uppercase / len(letters) < 0.9:
+        return None
+    return Issue(
+        "all_caps_text",
+        "warning",
+        "texto quase todo em maiúsculas, o que dificulta distinguir o formato das palavras",
+    )
+
 def check_cues(cues: list[Cue], thresholds: Thresholds | None = None) -> list[CueReport]:
     t = thresholds or Thresholds()
     reports: list[CueReport] = []
@@ -336,6 +357,21 @@ def check_cues(cues: list[Cue], thresholds: Thresholds | None = None) -> list[Cu
             issues.append(Issue("out_of_order", "warning",
                                 "começa antes da legenda anterior (fora de ordem)"))
 
+        if (
+            pos > 0
+            and cue.visible_text
+            and _normalized_visible_text(cue)
+            == _normalized_visible_text(cues[pos - 1])
+        ):
+            issues.append(Issue(
+                "repeated_cue", "warning",
+                "repete o texto da legenda anterior sem mudança visível",
+            ))
+
+        caps_issue = _all_caps_issue(cue)
+        if caps_issue is not None:
+            issues.append(caps_issue)
+
         status = "ok"
         for issue in issues:
             if SEVERITY_ORDER[issue.severity] > SEVERITY_ORDER[status]:
@@ -368,7 +404,33 @@ def summarize(reports: list[CueReport]) -> dict:
     for status, count in counts.items():
         if count and SEVERITY_ORDER[status] > SEVERITY_ORDER[overall]:
             overall = status
-    return {"total_cues": len(reports), "counts": counts, "status": overall}
+    ranked = sorted(
+        (report for report in reports if report.issues),
+        key=lambda report: (
+            -SEVERITY_ORDER[report.status],
+            -len(report.issues),
+            -(report.cps or 0),
+            report.index,
+        ),
+    )
+    worst_cues = [
+        {
+            "index": report.index,
+            "status": report.status,
+            "start_ms": report.start_ms,
+            "end_ms": report.end_ms,
+            "cps": report.cps,
+            "issue_codes": [issue.code for issue in report.issues],
+            "text": " / ".join(report.lines),
+        }
+        for report in ranked[:3]
+    ]
+    return {
+        "total_cues": len(reports),
+        "counts": counts,
+        "status": overall,
+        "worst_cues": worst_cues,
+    }
 
 
 def build_report(source: str, fmt: str, reports: list[CueReport],
@@ -408,6 +470,28 @@ def build_batch_report(files: list[dict], thresholds: Thresholds | None = None,
         status = "warning"
     else:
         status = "ok"
+    file_summaries = []
+    for item in files:
+        if item.get("error"):
+            file_summaries.append({
+                "source": item.get("source", ""),
+                "format": item.get("format", ""),
+                "status": "unreadable",
+                "total_cues": 0,
+                "counts": {"ok": 0, "warning": 0, "error": 0},
+                "worst_cues": [],
+                "error": item["error"],
+            })
+        else:
+            summary = item["summary"]
+            file_summaries.append({
+                "source": item.get("source", ""),
+                "format": item.get("format", ""),
+                "status": summary["status"],
+                "total_cues": summary["total_cues"],
+                "counts": summary["counts"],
+                "worst_cues": summary.get("worst_cues", []),
+            })
     return {
         "tool": "CaptionQC",
         "version": __version__,
@@ -419,6 +503,7 @@ def build_batch_report(files: list[dict], thresholds: Thresholds | None = None,
             "counts": counts,
             "file_counts": file_counts,
             "status": status,
+            "file_summaries": file_summaries,
         },
         "files": files,
     }
@@ -427,6 +512,126 @@ def build_batch_report(files: list[dict], thresholds: Thresholds | None = None,
 def render_json(report: dict) -> str:
     return json.dumps(report, ensure_ascii=False, indent=2) + "\n"
 
+
+
+_RULE_DESCRIPTIONS = {
+    "invalid_duration": "Legenda com duração não positiva.",
+    "duration_too_short": "Legenda curta demais para leitura.",
+    "duration_short": "Legenda abaixo da duração recomendada.",
+    "duration_long": "Legenda acima da duração recomendada.",
+    "empty_text": "Legenda sem texto visível.",
+    "cps_too_high": "Caracteres por segundo acima do limite de erro.",
+    "cps_high": "Caracteres por segundo acima do recomendado.",
+    "too_many_lines": "Linhas demais em uma legenda.",
+    "many_lines": "Mais linhas que o recomendado em uma legenda.",
+    "line_too_long": "Linha longa demais para leitura.",
+    "line_long": "Linha acima do comprimento recomendado.",
+    "overlap": "Legenda sobrepõe a próxima.",
+    "gap_too_short": "Intervalo curto demais até a próxima legenda.",
+    "out_of_order": "Legenda fora da ordem de início.",
+    "repeated_cue": "Legenda repete consecutivamente o texto anterior.",
+    "all_caps_text": "Texto quase todo em maiúsculas.",
+    "unreadable_file": "Arquivo de legenda ilegível ou malformado.",
+}
+
+
+def render_sarif(report: dict) -> str:
+    """Render findings as SARIF 2.1.0 for code-scanning tools and CI."""
+    files = report.get("files") or [report]
+    codes: list[str] = []
+    results = []
+    for item in files:
+        source = str(item.get("source", ""))
+        if item.get("error"):
+            code = "unreadable_file"
+            if code not in codes:
+                codes.append(code)
+            fingerprint = hashlib.sha256(
+                f"{source}\0{code}\0{item['error']}".encode()
+            ).hexdigest()
+            results.append({
+                "ruleId": code,
+                "level": "error",
+                "message": {"text": f"Não foi possível ler a legenda: {item['error']}"},
+                "locations": [{
+                    "physicalLocation": {
+                        "artifactLocation": {"uri": source},
+                    },
+                }],
+                "partialFingerprints": {"captionqc/v1": fingerprint},
+                "properties": {"format": item.get("format", "")},
+            })
+            continue
+        for cue in item["cues"]:
+            for issue in cue["issues"]:
+                code = issue["code"]
+                if code not in codes:
+                    codes.append(code)
+                fingerprint = hashlib.sha256(
+                    (
+                        f"{source}\0{cue['index']}\0{cue['start_ms']}\0"
+                        f"{cue['end_ms']}\0{code}"
+                    ).encode()
+                ).hexdigest()
+                results.append({
+                    "ruleId": code,
+                    "level": issue["severity"],
+                    "message": {
+                        "text": f"Legenda {cue['index']}: {issue['message']}"
+                    },
+                    "locations": [{
+                        "physicalLocation": {
+                            "artifactLocation": {"uri": source},
+                            "region": {
+                                "snippet": {
+                                    "text": " / ".join(cue["lines"]),
+                                },
+                            },
+                        },
+                    }],
+                    "partialFingerprints": {"captionqc/v1": fingerprint},
+                    "properties": {
+                        "cue": cue["index"],
+                        "startMs": cue["start_ms"],
+                        "endMs": cue["end_ms"],
+                        "durationMs": cue["duration_ms"],
+                        "cps": cue["cps"],
+                        "identifier": cue.get("identifier"),
+                    },
+                })
+    rules = [
+        {
+            "id": code,
+            "name": "".join(part.title() for part in code.split("_")),
+            "shortDescription": {
+                "text": _RULE_DESCRIPTIONS.get(code, code.replace("_", " "))
+            },
+            "fullDescription": {
+                "text": _RULE_DESCRIPTIONS.get(code, code.replace("_", " "))
+            },
+        }
+        for code in codes
+    ]
+    sarif = {
+        "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
+        "version": "2.1.0",
+        "runs": [{
+            "tool": {
+                "driver": {
+                    "name": "CaptionQC",
+                    "version": __version__,
+                    "informationUri": "https://github.com/MuriloRip/captionqc",
+                    "rules": rules,
+                },
+            },
+            "results": results,
+            "properties": {
+                "profile": report.get("profile", "padrao"),
+                "summary": report.get("summary", {}),
+            },
+        }],
+    }
+    return json.dumps(sarif, ensure_ascii=False, indent=2) + "\n"
 
 def render_csv(report: dict) -> str:
     """One row per cue; batch reports add one row per unreadable file."""
@@ -530,6 +735,36 @@ Resultado geral: <span class="status-{summary['status']}">{summary['status']}</s
 
 def _render_batch_html(report: dict) -> str:
     summary = report["summary"]
+    summary_rows = []
+    for item in summary.get("file_summaries", []):
+        if item["status"] == "unreadable":
+            worst = html.escape(item.get("error", "ilegível"))
+        elif item["worst_cues"]:
+            worst = "<br>".join(
+                f"#{cue['index']} [{html.escape(cue['status'])}] "
+                f"{html.escape(', '.join(cue['issue_codes']))}: "
+                f"{html.escape(cue['text'])}"
+                for cue in item["worst_cues"]
+            )
+        else:
+            worst = "—"
+        counts = item["counts"]
+        summary_rows.append(
+            "<tr>"
+            f"<td>{html.escape(item['source'])}</td>"
+            f"<td>{item['total_cues']}</td>"
+            f"<td>{counts['ok']}</td><td>{counts['warning']}</td>"
+            f"<td>{counts['error']}</td>"
+            f"<td class=\"status-{item['status']}\">{item['status']}</td>"
+            f"<td>{worst}</td></tr>"
+        )
+    file_summary_table = (
+        "<h2>Resumo por arquivo</h2><table><thead><tr><th>Arquivo</th>"
+        "<th>Legendas</th><th>Ok</th><th>Alertas</th><th>Erros</th>"
+        "<th>Resultado</th><th>Piores legendas</th></tr></thead><tbody>"
+        + chr(10).join(summary_rows)
+        + "</tbody></table>"
+    )
     sections = []
     for item in report["files"]:
         if item.get("error"):
@@ -569,6 +804,7 @@ ok: {summary['counts']['ok']} · alertas: {summary['counts']['warning']} ·
 erros: {summary['counts']['error']} ·
 ilegíveis: {summary['file_counts']['unreadable']} ·
 Resultado geral: {summary['status']}</p>
+{file_summary_table}
 {chr(10).join(sections)}
 </body>
 </html>
@@ -591,12 +827,108 @@ def normalize_spacing(lines: list[str]) -> list[str]:
     return normalized
 
 
+
+def _wrap_caption_text(text: str, thresholds: Thresholds) -> list[str] | None:
+    words = text.split()
+    if not words:
+        return None
+    lines: list[str] = []
+    current = ""
+    for word in words:
+        if len(word) > thresholds.max_chars_per_line_error:
+            return None
+        candidate = f"{current} {word}".strip()
+        if len(candidate) <= thresholds.max_chars_per_line:
+            current = candidate
+        elif current:
+            lines.append(current)
+            current = word
+        else:
+            current = word
+    if current:
+        lines.append(current)
+    if len(lines) > thresholds.max_lines:
+        return None
+    return lines
+
+
+def _split_candidate(cue: Cue, thresholds: Thresholds) -> tuple[Cue, Cue] | None:
+    """Split one long cue only at punctuation and only with ample time."""
+    if any(TAG_RE.search(line) for line in cue.lines):
+        return None
+    text = cue.visible_text
+    too_long = (
+        cue.char_count > thresholds.max_chars_per_line * thresholds.max_lines
+        or len(cue.lines) > thresholds.max_lines
+        or max((len(line) for line in cue.lines), default=0)
+        > thresholds.max_chars_per_line_error
+        or (cue.cps is not None and cue.cps > thresholds.max_cps_warning)
+    )
+    if not too_long:
+        return None
+    available = cue.duration_ms - thresholds.min_gap_ms
+    if available < 2 * thresholds.min_duration_ms:
+        return None
+
+    boundaries = []
+    for match in re.finditer(r"[.!?;:…](?=\s|$)|[,—–](?=\s)", text):
+        cut = match.end()
+        left, right = text[:cut].strip(), text[cut:].strip()
+        if len(left) < 12 or len(right) < 12:
+            continue
+        left_lines = _wrap_caption_text(left, thresholds)
+        right_lines = _wrap_caption_text(right, thresholds)
+        if left_lines is None or right_lines is None:
+            continue
+        total_chars = len(left) + len(right)
+        left_duration = round(available * len(left) / total_chars)
+        right_duration = available - left_duration
+        if (
+            left_duration < thresholds.min_duration_ms
+            or right_duration < thresholds.min_duration_ms
+        ):
+            continue
+        if (
+            len(left) / (left_duration / 1000) > thresholds.max_cps_warning
+            or len(right) / (right_duration / 1000)
+            > thresholds.max_cps_warning
+        ):
+            continue
+        balance = abs(len(left) - len(right))
+        punctuation_rank = 0 if match.group() in ".!?…;" else 1
+        boundaries.append((
+            punctuation_rank,
+            balance,
+            left,
+            right,
+            left_lines,
+            right_lines,
+            left_duration,
+        ))
+    if not boundaries:
+        return None
+    _, _, _, _, left_lines, right_lines, left_duration = min(boundaries)
+    split_end = cue.start_ms + left_duration
+    second_start = split_end + thresholds.min_gap_ms
+    second_identifier = f"{cue.identifier}-2" if cue.identifier else None
+    return (
+        Cue(cue.index, cue.start_ms, split_end, left_lines,
+            cue.identifier, cue.settings),
+        Cue(cue.index, second_start, cue.end_ms, right_lines,
+            second_identifier, cue.settings),
+    )
+
 def apply_safe_fixes(
-    cues: list[Cue], thresholds: Thresholds | None = None
+    cues: list[Cue],
+    thresholds: Thresholds | None = None,
+    *,
+    split_long: bool = False,
 ) -> tuple[list[Cue], list[str]]:
     """Apply only safe corrections: sort, normalize spacing, trim simple overlap.
 
-    Overlap is trimmed by moving the earlier cue's end to the next cue's start
+    Splitting a long cue is opt-in and happens only at a natural
+    punctuation boundary when both parts keep the recommended duration and
+    reading speed. Overlap is trimmed by moving the earlier cue's end to the next cue's start
     minus the minimum gap, so the corrected copy does not gain a short-gap
     warning; that target is used only when the earlier cue keeps at least the
     minimum error duration. When it does not fit, the end falls back to the
@@ -612,6 +944,19 @@ def apply_safe_fixes(
     ordered = sorted(fixed, key=lambda c: (c.start_ms, c.end_ms))
     if [c.index for c in ordered] != [c.index for c in fixed]:
         notes.append("legendas reordenadas por tempo de início")
+    if split_long:
+        split_cues: list[Cue] = []
+        for cue in ordered:
+            pair = _split_candidate(cue, t)
+            if pair is None:
+                split_cues.append(cue)
+            else:
+                split_cues.extend(pair)
+                notes.append(
+                    f"legenda longa dividida: legenda original {cue.index} "
+                    "separada em duas no ponto natural"
+                )
+        ordered = split_cues
     for current, nxt in zip(ordered, ordered[1:]):
         if current.end_ms > nxt.start_ms:
             with_gap = nxt.start_ms - t.min_gap_ms

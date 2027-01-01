@@ -1,0 +1,258 @@
+{
+  "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
+  "version": "2.1.0",
+  "runs": [
+    {
+      "tool": {
+        "driver": {
+          "name": "CaptionQC",
+          "version": "3.0.0",
+          "informationUri": "https://github.com/MuriloRip/captionqc",
+          "rules": [
+            {
+              "id": "duration_short",
+              "name": "DurationShort",
+              "shortDescription": {
+                "text": "Legenda abaixo da duração recomendada."
+              },
+              "fullDescription": {
+                "text": "Legenda abaixo da duração recomendada."
+              }
+            },
+            {
+              "id": "cps_too_high",
+              "name": "CpsTooHigh",
+              "shortDescription": {
+                "text": "Caracteres por segundo acima do limite de erro."
+              },
+              "fullDescription": {
+                "text": "Caracteres por segundo acima do limite de erro."
+              }
+            },
+            {
+              "id": "line_too_long",
+              "name": "LineTooLong",
+              "shortDescription": {
+                "text": "Linha longa demais para leitura."
+              },
+              "fullDescription": {
+                "text": "Linha longa demais para leitura."
+              }
+            },
+            {
+              "id": "cps_high",
+              "name": "CpsHigh",
+              "shortDescription": {
+                "text": "Caracteres por segundo acima do recomendado."
+              },
+              "fullDescription": {
+                "text": "Caracteres por segundo acima do recomendado."
+              }
+            }
+          ]
+        }
+      },
+      "results": [
+        {
+          "ruleId": "duration_short",
+          "level": "warning",
+          "message": {
+            "text": "Legenda 2: duração de 1000 ms, abaixo do recomendado de 1200 ms"
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "aula-01.srt"
+                },
+                "region": {
+                  "snippet": {
+                    "text": "Frase longa demais para um segundo só de tela aqui."
+                  }
+                }
+              }
+            }
+          ],
+          "partialFingerprints": {
+            "captionqc/v1": "2b0bb3ab6e3feb1486153217fe6a2ce132d953dda0c7701e533cc20c4621ab46"
+          },
+          "properties": {
+            "cue": 2,
+            "startMs": 4000,
+            "endMs": 5000,
+            "durationMs": 1000,
+            "cps": 51.0,
+            "identifier": null
+          }
+        },
+        {
+          "ruleId": "cps_too_high",
+          "level": "error",
+          "message": {
+            "text": "Legenda 2: 51.0 caracteres/s, acima do limite de 21"
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "aula-01.srt"
+                },
+                "region": {
+                  "snippet": {
+                    "text": "Frase longa demais para um segundo só de tela aqui."
+                  }
+                }
+              }
+            }
+          ],
+          "partialFingerprints": {
+            "captionqc/v1": "319be6c4b21b5fddc30043d51e3c729117d11cbd44e33501b2d1603cdc023368"
+          },
+          "properties": {
+            "cue": 2,
+            "startMs": 4000,
+            "endMs": 5000,
+            "durationMs": 1000,
+            "cps": 51.0,
+            "identifier": null
+          }
+        },
+        {
+          "ruleId": "line_too_long",
+          "level": "error",
+          "message": {
+            "text": "Legenda 2: linha com 51 caracteres, acima do limite de 42"
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "aula-01.srt"
+                },
+                "region": {
+                  "snippet": {
+                    "text": "Frase longa demais para um segundo só de tela aqui."
+                  }
+                }
+              }
+            }
+          ],
+          "partialFingerprints": {
+            "captionqc/v1": "2a43661436db0b6e71577c24f3ebcb41e242386925453db82e09957a0df12c58"
+          },
+          "properties": {
+            "cue": 2,
+            "startMs": 4000,
+            "endMs": 5000,
+            "durationMs": 1000,
+            "cps": 51.0,
+            "identifier": null
+          }
+        },
+        {
+          "ruleId": "cps_high",
+          "level": "warning",
+          "message": {
+            "text": "Legenda 2: 18.4 caracteres/s, acima do recomendado de 17"
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "aula-02.vtt"
+                },
+                "region": {
+                  "snippet": {
+                    "text": "Nesta aula, vamos começar / com calma e clareza."
+                  }
+                }
+              }
+            }
+          ],
+          "partialFingerprints": {
+            "captionqc/v1": "fe96d6a13894e04a82b529b873d07e7ec40a86b5492140e411f7f381cd31b153"
+          },
+          "properties": {
+            "cue": 2,
+            "startMs": 4000,
+            "endMs": 6500,
+            "durationMs": 2500,
+            "cps": 18.4,
+            "identifier": null
+          }
+        }
+      ],
+      "properties": {
+        "profile": "curso",
+        "summary": {
+          "files": 2,
+          "total_cues": 4,
+          "counts": {
+            "ok": 2,
+            "warning": 1,
+            "error": 1
+          },
+          "file_counts": {
+            "ok": 0,
+            "warning": 1,
+            "error": 1,
+            "unreadable": 0
+          },
+          "status": "error",
+          "file_summaries": [
+            {
+              "source": "aula-01.srt",
+              "format": "srt",
+              "status": "error",
+              "total_cues": 2,
+              "counts": {
+                "ok": 1,
+                "warning": 0,
+                "error": 1
+              },
+              "worst_cues": [
+                {
+                  "index": 2,
+                  "status": "error",
+                  "start_ms": 4000,
+                  "end_ms": 5000,
+                  "cps": 51.0,
+                  "issue_codes": [
+                    "duration_short",
+                    "cps_too_high",
+                    "line_too_long"
+                  ],
+                  "text": "Frase longa demais para um segundo só de tela aqui."
+                }
+              ]
+            },
+            {
+              "source": "aula-02.vtt",
+              "format": "vtt",
+              "status": "warning",
+              "total_cues": 2,
+              "counts": {
+                "ok": 1,
+                "warning": 1,
+                "error": 0
+              },
+              "worst_cues": [
+                {
+                  "index": 2,
+                  "status": "warning",
+                  "start_ms": 4000,
+                  "end_ms": 6500,
+                  "cps": 18.4,
+                  "issue_codes": [
+                    "cps_high"
+                  ],
+                  "text": "Nesta aula, vamos começar / com calma e clareza."
+                }
+              ]
+            }
+          ]
+        }
+      }
+    }
+  ]
+}
