@@ -1,0 +1,149 @@
+{
+  "tool": "CaptionQC",
+  "version": "1.0.0",
+  "source": "demo.srt",
+  "format": "srt",
+  "thresholds": {
+    "max_cps_warning": 20.0,
+    "max_cps_error": 25.0,
+    "min_duration_ms": 1000,
+    "min_duration_error_ms": 500,
+    "max_duration_ms": 7000,
+    "max_lines": 2,
+    "max_lines_error": 3,
+    "max_chars_per_line": 42,
+    "max_chars_per_line_error": 50,
+    "min_gap_ms": 80
+  },
+  "summary": {
+    "total_cues": 6,
+    "counts": {
+      "ok": 3,
+      "warning": 1,
+      "error": 2
+    },
+    "status": "error"
+  },
+  "cues": [
+    {
+      "index": 1,
+      "start_ms": 1000,
+      "end_ms": 3500,
+      "duration_ms": 2500,
+      "gap_to_next_ms": 500,
+      "lines": [
+        "Bem-vindo ao curso.",
+        "Nesta aula, vamos começar."
+      ],
+      "line_count": 2,
+      "max_chars_per_line": 26,
+      "char_count": 46,
+      "cps": 18.4,
+      "status": "ok",
+      "issues": []
+    },
+    {
+      "index": 2,
+      "start_ms": 4000,
+      "end_ms": 5000,
+      "duration_ms": 1000,
+      "gap_to_next_ms": 500,
+      "lines": [
+        "Esta frase é longa demais para ser lida em apenas um segundo de tela."
+      ],
+      "line_count": 1,
+      "max_chars_per_line": 69,
+      "char_count": 69,
+      "cps": 69.0,
+      "status": "error",
+      "issues": [
+        {
+          "code": "cps_too_high",
+          "severity": "error",
+          "message": "69.0 caracteres/s, acima do limite de 25"
+        },
+        {
+          "code": "line_too_long",
+          "severity": "error",
+          "message": "linha com 69 caracteres, acima do limite de 50"
+        }
+      ]
+    },
+    {
+      "index": 3,
+      "start_ms": 5500,
+      "end_ms": 8000,
+      "duration_ms": 2500,
+      "gap_to_next_ms": -500,
+      "lines": [
+        "Esta legenda sobrepõe a próxima."
+      ],
+      "line_count": 1,
+      "max_chars_per_line": 32,
+      "char_count": 32,
+      "cps": 12.8,
+      "status": "error",
+      "issues": [
+        {
+          "code": "overlap",
+          "severity": "error",
+          "message": "sobrepõe a próxima legenda em 500 ms"
+        }
+      ]
+    },
+    {
+      "index": 4,
+      "start_ms": 7500,
+      "end_ms": 10000,
+      "duration_ms": 2500,
+      "gap_to_next_ms": 40,
+      "lines": [
+        "E esta começa antes da anterior terminar."
+      ],
+      "line_count": 1,
+      "max_chars_per_line": 41,
+      "char_count": 41,
+      "cps": 16.4,
+      "status": "warning",
+      "issues": [
+        {
+          "code": "gap_too_short",
+          "severity": "warning",
+          "message": "intervalo de 40 ms até a próxima, abaixo do recomendado de 80 ms"
+        }
+      ]
+    },
+    {
+      "index": 5,
+      "start_ms": 10040,
+      "end_ms": 12500,
+      "duration_ms": 2460,
+      "gap_to_next_ms": 500,
+      "lines": [
+        "Intervalo curto demais depois da anterior."
+      ],
+      "line_count": 1,
+      "max_chars_per_line": 42,
+      "char_count": 42,
+      "cps": 17.07,
+      "status": "ok",
+      "issues": []
+    },
+    {
+      "index": 6,
+      "start_ms": 13000,
+      "end_ms": 16000,
+      "duration_ms": 3000,
+      "gap_to_next_ms": null,
+      "lines": [
+        "Tudo certo por aqui."
+      ],
+      "line_count": 1,
+      "max_chars_per_line": 20,
+      "char_count": 20,
+      "cps": 6.67,
+      "status": "ok",
+      "issues": []
+    }
+  ]
+}

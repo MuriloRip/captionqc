@@ -1,0 +1,446 @@
+"""Core parsing, quality checks, safe fixes and report rendering for CaptionQC.
+
+Standard library only. All times are stored as integer milliseconds to avoid
+floating-point drift in overlap/gap calculations.
+"""
+from __future__ import annotations
+
+import html
+import json
+import math
+import re
+from dataclasses import asdict, dataclass, field
+from pathlib import Path
+
+from . import __version__
+
+TAG_RE = re.compile(r"<[^>]+>")
+# SRT: 00:00:01,000 --> 00:00:03,000   VTT: 00:01.000 --> 00:03.000 (hours optional)
+TIMING_RE = re.compile(
+    r"(?P<start>\d{1,2}:\d{2}(?::\d{2})?[,.]\d{1,3})\s*-->\s*"
+    r"(?P<end>\d{1,2}:\d{2}(?::\d{2})?[,.]\d{1,3})"
+)
+
+SEVERITY_ORDER = {"ok": 0, "warning": 1, "error": 2}
+
+
+@dataclass
+class Cue:
+    index: int  # 1-based position in the source file
+    start_ms: int
+    end_ms: int
+    lines: list[str] = field(default_factory=list)
+
+    @property
+    def duration_ms(self) -> int:
+        return self.end_ms - self.start_ms
+
+    @property
+    def text(self) -> str:
+        return "\n".join(self.lines)
+
+    @property
+    def visible_text(self) -> str:
+        """Text without markup tags, lines joined by a single space."""
+        parts = [TAG_RE.sub("", line).strip() for line in self.lines]
+        return " ".join(part for part in parts if part)
+
+    @property
+    def char_count(self) -> int:
+        # Visible characters, including spaces between words, excluding tags
+        # and line breaks. Documented in README so CPS is reproducible.
+        return len(self.visible_text)
+
+    @property
+    def cps(self) -> float | None:
+        if self.duration_ms <= 0:
+            return None
+        return self.char_count / (self.duration_ms / 1000)
+
+
+@dataclass
+class Thresholds:
+    max_cps_warning: float = 20.0
+    max_cps_error: float = 25.0
+    min_duration_ms: int = 1000
+    min_duration_error_ms: int = 500
+    max_duration_ms: int = 7000
+    max_lines: int = 2
+    max_lines_error: int = 3
+    max_chars_per_line: int = 42
+    max_chars_per_line_error: int = 50
+    min_gap_ms: int = 80
+
+    def __post_init__(self) -> None:
+        numeric = (
+            self.max_cps_warning,
+            self.max_cps_error,
+            self.min_duration_ms,
+            self.min_duration_error_ms,
+            self.max_duration_ms,
+            self.max_lines,
+            self.max_lines_error,
+            self.max_chars_per_line,
+            self.max_chars_per_line_error,
+            self.min_gap_ms,
+        )
+        if any(not math.isfinite(value) or value < 0 for value in numeric):
+            raise ValueError("limites devem ser números finitos e não negativos")
+        if self.max_cps_warning > self.max_cps_error:
+            raise ValueError("o alerta de CPS não pode ser maior que o erro de CPS")
+        if self.min_duration_error_ms > self.min_duration_ms:
+            raise ValueError("a duração mínima de erro não pode superar a recomendada")
+        if self.max_duration_ms < self.min_duration_ms:
+            raise ValueError("a duração máxima não pode ser menor que a mínima recomendada")
+        if self.max_lines > self.max_lines_error:
+            raise ValueError("o alerta de linhas não pode superar o limite de erro")
+        if self.max_chars_per_line > self.max_chars_per_line_error:
+            raise ValueError("o alerta de caracteres por linha não pode superar o erro")
+
+
+@dataclass
+class Issue:
+    code: str
+    severity: str  # "warning" | "error"
+    message: str
+
+
+@dataclass
+class CueReport:
+    index: int
+    start_ms: int
+    end_ms: int
+    duration_ms: int
+    gap_to_next_ms: int | None
+    lines: list[str]
+    line_count: int
+    max_chars_per_line: int
+    char_count: int
+    cps: float | None
+    status: str  # "ok" | "warning" | "error"
+    issues: list[Issue] = field(default_factory=list)
+
+
+def parse_timestamp(value: str) -> int:
+    value = value.strip().replace(".", ",")
+    main, _, frac = value.partition(",")
+    parts = [int(p) for p in main.split(":")]
+    if len(parts) == 2:  # MM:SS
+        hours, minutes, seconds = 0, parts[0], parts[1]
+    elif len(parts) == 3:  # HH:MM:SS
+        hours, minutes, seconds = parts
+    else:
+        raise ValueError(f"timestamp inválido: {value!r}")
+    if seconds >= 60 or (len(parts) == 3 and minutes >= 60):
+        raise ValueError(f"timestamp inválido: {value!r}")
+    millis = int((frac + "000")[:3]) if frac else 0
+    return ((hours * 60 + minutes) * 60 + seconds) * 1000 + millis
+
+
+def format_timestamp(ms: int, fmt: str) -> str:
+    ms = max(0, ms)
+    hours, rem = divmod(ms, 3_600_000)
+    minutes, rem = divmod(rem, 60_000)
+    seconds, millis = divmod(rem, 1000)
+    sep = "," if fmt == "srt" else "."
+    return f"{hours:02d}:{minutes:02d}:{seconds:02d}{sep}{millis:03d}"
+
+
+def detect_format(path: str | Path, content: str) -> str:
+    suffix = Path(path).suffix.lower()
+    if suffix == ".srt":
+        return "srt"
+    if suffix == ".vtt":
+        return "vtt"
+    if content.lstrip("\ufeff \r\n").startswith("WEBVTT"):
+        return "vtt"
+    raise ValueError("formato não suportado: use um arquivo .srt ou .vtt")
+
+
+def parse_captions(content: str, fmt: str) -> list[Cue]:
+    """Parse SRT or VTT content into cues.
+
+    Handles: BOM, CRLF, VTT header/NOTE/STYLE/REGION blocks, cue identifiers
+    and cue settings after the end timestamp. Raises ValueError with the
+    offending block when a timing line cannot be parsed.
+    """
+    content = content.lstrip("\ufeff").replace("\r\n", "\n").replace("\r", "\n")
+    if fmt == "vtt" and not content.lstrip().startswith("WEBVTT"):
+        raise ValueError("arquivo VTT sem cabeçalho WEBVTT")
+    blocks = re.split(r"\n\s*\n", content.strip())
+    cues: list[Cue] = []
+    for block in blocks:
+        lines = [line.rstrip() for line in block.split("\n") if line.strip() != ""]
+        if not lines:
+            continue
+        first = lines[0].strip()
+        if fmt == "vtt" and (
+            first.startswith("WEBVTT")
+            or first == "NOTE"
+            or first.startswith(("NOTE ", "NOTE\t"))
+            or first in ("STYLE", "REGION")
+        ):
+            # Header block may also carry metadata lines; skip the whole block.
+            # A cue sharing the header block is not valid VTT, so nothing is lost.
+            continue
+        timing_at = next(
+            (i for i, line in enumerate(lines) if "-->" in line), None
+        )
+        if timing_at is None:
+            raise ValueError(f"bloco sem linha de tempo: {block[:80]!r}")
+        timing_line = lines[timing_at].strip()
+        match = TIMING_RE.match(timing_line)
+        trailing = timing_line[match.end():] if match else ""
+        if not match or (trailing and not trailing[0].isspace()):
+            raise ValueError(f"linha de tempo inválida: {lines[timing_at]!r}")
+        cues.append(
+            Cue(
+                index=len(cues) + 1,
+                start_ms=parse_timestamp(match.group("start")),
+                end_ms=parse_timestamp(match.group("end")),
+                lines=lines[timing_at + 1 :],
+            )
+        )
+    return cues
+
+
+def check_cues(cues: list[Cue], thresholds: Thresholds | None = None) -> list[CueReport]:
+    t = thresholds or Thresholds()
+    reports: list[CueReport] = []
+    for pos, cue in enumerate(cues):
+        issues: list[Issue] = []
+        gap = cues[pos + 1].start_ms - cue.end_ms if pos + 1 < len(cues) else None
+
+        if cue.duration_ms <= 0:
+            issues.append(Issue("invalid_duration", "error",
+                                f"duração não positiva ({cue.duration_ms} ms)"))
+        elif cue.duration_ms < t.min_duration_error_ms:
+            issues.append(Issue("duration_too_short", "error",
+                                f"duração de {cue.duration_ms} ms, abaixo do mínimo de {t.min_duration_error_ms} ms"))
+        elif cue.duration_ms < t.min_duration_ms:
+            issues.append(Issue("duration_short", "warning",
+                                f"duração de {cue.duration_ms} ms, abaixo do recomendado de {t.min_duration_ms} ms"))
+        if cue.duration_ms > t.max_duration_ms:
+            issues.append(Issue("duration_long", "warning",
+                                f"duração de {cue.duration_ms} ms, acima do recomendado de {t.max_duration_ms} ms"))
+
+        if not cue.visible_text:
+            issues.append(Issue("empty_text", "error", "legenda sem texto visível"))
+
+        cps = cue.cps
+        if cps is not None and cps > t.max_cps_error:
+            issues.append(Issue("cps_too_high", "error",
+                                f"{cps:.1f} caracteres/s, acima do limite de {t.max_cps_error:.0f}"))
+        elif cps is not None and cps > t.max_cps_warning:
+            issues.append(Issue("cps_high", "warning",
+                                f"{cps:.1f} caracteres/s, acima do recomendado de {t.max_cps_warning:.0f}"))
+
+        line_count = len(cue.lines)
+        if line_count > t.max_lines_error:
+            issues.append(Issue("too_many_lines", "error",
+                                f"{line_count} linhas, acima do limite de {t.max_lines_error}"))
+        elif line_count > t.max_lines:
+            issues.append(Issue("many_lines", "warning",
+                                f"{line_count} linhas, acima do recomendado de {t.max_lines}"))
+
+        line_lengths = [len(TAG_RE.sub("", line).strip()) for line in cue.lines]
+        longest = max(line_lengths, default=0)
+        if longest > t.max_chars_per_line_error:
+            issues.append(Issue("line_too_long", "error",
+                                f"linha com {longest} caracteres, acima do limite de {t.max_chars_per_line_error}"))
+        elif longest > t.max_chars_per_line:
+            issues.append(Issue("line_long", "warning",
+                                f"linha com {longest} caracteres, acima do recomendado de {t.max_chars_per_line}"))
+
+        if gap is not None and gap < 0:
+            issues.append(Issue("overlap", "error",
+                                f"sobrepõe a próxima legenda em {-gap} ms"))
+        elif gap is not None and gap < t.min_gap_ms:
+            issues.append(Issue("gap_too_short", "warning",
+                                f"intervalo de {gap} ms até a próxima, abaixo do recomendado de {t.min_gap_ms} ms"))
+
+        if pos > 0 and cue.start_ms < cues[pos - 1].start_ms:
+            issues.append(Issue("out_of_order", "warning",
+                                "começa antes da legenda anterior (fora de ordem)"))
+
+        status = "ok"
+        for issue in issues:
+            if SEVERITY_ORDER[issue.severity] > SEVERITY_ORDER[status]:
+                status = issue.severity
+
+        reports.append(CueReport(
+            index=cue.index,
+            start_ms=cue.start_ms,
+            end_ms=cue.end_ms,
+            duration_ms=cue.duration_ms,
+            gap_to_next_ms=gap,
+            lines=cue.lines,
+            line_count=line_count,
+            max_chars_per_line=longest,
+            char_count=cue.char_count,
+            cps=round(cps, 2) if cps is not None else None,
+            status=status,
+            issues=issues,
+        ))
+    return reports
+
+
+def summarize(reports: list[CueReport]) -> dict:
+    counts = {"ok": 0, "warning": 0, "error": 0}
+    for report in reports:
+        counts[report.status] += 1
+    overall = "ok"
+    for status, count in counts.items():
+        if count and SEVERITY_ORDER[status] > SEVERITY_ORDER[overall]:
+            overall = status
+    return {"total_cues": len(reports), "counts": counts, "status": overall}
+
+
+def build_report(source: str, fmt: str, reports: list[CueReport],
+                 thresholds: Thresholds | None = None) -> dict:
+    return {
+        "tool": "CaptionQC",
+        "version": __version__,
+        "source": source,
+        "format": fmt,
+        "thresholds": asdict(thresholds or Thresholds()),
+        "summary": summarize(reports),
+        "cues": [asdict(r) for r in reports],
+    }
+
+
+def render_json(report: dict) -> str:
+    return json.dumps(report, ensure_ascii=False, indent=2) + "\n"
+
+
+def render_html(report: dict) -> str:
+    summary = report["summary"]
+    rows = []
+    for cue in report["cues"]:
+        issues = "<br>".join(
+            f"[{html.escape(i['severity'])}] {html.escape(i['message'])}"
+            for i in cue["issues"]
+        ) or "—"
+        text = "<br>".join(html.escape(line) for line in cue["lines"]) or "—"
+        cps = f"{cue['cps']:.1f}" if cue["cps"] is not None else "—"
+        gap = cue["gap_to_next_ms"] if cue["gap_to_next_ms"] is not None else "—"
+        rows.append(
+            "<tr>"
+            f"<td>{cue['index']}</td>"
+            f"<td>{format_timestamp(cue['start_ms'], 'vtt')} → {format_timestamp(cue['end_ms'], 'vtt')}</td>"
+            f"<td>{cue['duration_ms']} ms</td><td>{gap}</td><td>{cps}</td>"
+            f"<td>{cue['line_count']}</td><td>{cue['max_chars_per_line']}</td>"
+            f"<td class=\"status-{cue['status']}\">{cue['status']}</td>"
+            f"<td>{text}</td><td>{issues}</td></tr>"
+        )
+    return f"""<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>CaptionQC — {html.escape(report['source'])}</title>
+<style>
+body {{ font-family: system-ui, sans-serif; margin: 2rem; color: #1a1a1a; }}
+table {{ border-collapse: collapse; width: 100%; font-size: 0.9rem; }}
+th, td {{ border: 1px solid #ccc; padding: 0.4rem 0.6rem; text-align: left; vertical-align: top; }}
+th {{ background: #f0f0f0; }}
+.status-ok {{ color: #137333; font-weight: 600; }}
+.status-warning {{ color: #b06000; font-weight: 600; }}
+.status-error {{ color: #b3261e; font-weight: 600; }}
+</style>
+</head>
+<body>
+<h1>CaptionQC — relatório de qualidade de legendas</h1>
+<p>Arquivo: <strong>{html.escape(report['source'])}</strong> ({html.escape(report['format'])}) ·
+Legendas: {summary['total_cues']} ·
+<span class="status-ok">ok: {summary['counts']['ok']}</span> ·
+<span class="status-warning">alertas: {summary['counts']['warning']}</span> ·
+<span class="status-error">erros: {summary['counts']['error']}</span> ·
+Resultado geral: <span class="status-{summary['status']}">{summary['status']}</span></p>
+<table>
+<thead><tr><th>#</th><th>Tempo</th><th>Duração</th><th>Intervalo p/ próxima (ms)</th>
+<th>Caracteres/s</th><th>Linhas</th><th>Maior linha</th><th>Status</th><th>Texto</th><th>Problemas</th></tr></thead>
+<tbody>
+{chr(10).join(rows)}
+</tbody>
+</table>
+</body>
+</html>
+"""
+
+
+def normalize_spacing(lines: list[str]) -> list[str]:
+    normalized = []
+    for line in lines:
+        parts = TAG_RE.split(line)
+        tags = TAG_RE.findall(line)
+        rebuilt = []
+        for i, part in enumerate(parts):
+            rebuilt.append(re.sub(r"[ \t]+", " ", part))
+            if i < len(tags):
+                rebuilt.append(tags[i])
+        cleaned = "".join(rebuilt).strip()
+        if cleaned:
+            normalized.append(cleaned)
+    return normalized
+
+
+def apply_safe_fixes(
+    cues: list[Cue], thresholds: Thresholds | None = None
+) -> tuple[list[Cue], list[str]]:
+    """Apply only safe corrections: sort, normalize spacing, trim simple overlap.
+
+    Overlap is trimmed by moving the earlier cue's end to the next cue's start
+    minus the minimum gap, so the corrected copy does not gain a short-gap
+    warning; that target is used only when the earlier cue keeps at least the
+    minimum error duration. When it does not fit, the end falls back to the
+    next cue's start (gap 0), and when even that would zero the duration the
+    overlap is left untouched. Anything that would require guessing
+    (rewriting text, retiming speech) is reported in the returned notes.
+    """
+    t = thresholds or Thresholds()
+    notes: list[str] = []
+    fixed = [Cue(c.index, c.start_ms, c.end_ms, normalize_spacing(c.lines)) for c in cues]
+    if any(f.lines != c.lines for f, c in zip(fixed, cues)):
+        notes.append("espaçamento normalizado")
+    ordered = sorted(fixed, key=lambda c: (c.start_ms, c.end_ms))
+    if [c.index for c in ordered] != [c.index for c in fixed]:
+        notes.append("legendas reordenadas por tempo de início")
+    for current, nxt in zip(ordered, ordered[1:]):
+        if current.end_ms > nxt.start_ms:
+            with_gap = nxt.start_ms - t.min_gap_ms
+            if with_gap - current.start_ms >= t.min_duration_error_ms:
+                new_end = with_gap
+            elif nxt.start_ms > current.start_ms:
+                new_end = nxt.start_ms
+            else:
+                new_end = None
+            if new_end is not None:
+                notes.append(
+                    f"sobreposição removida: fim da legenda {current.index} "
+                    f"ajustado de {current.end_ms} ms para {new_end} ms"
+                )
+                current.end_ms = new_end
+            else:
+                notes.append(
+                    f"sobreposição não corrigida na legenda {current.index}: "
+                    "ajustar o fim zeraria a duração"
+                )
+    for i, cue in enumerate(ordered, start=1):
+        cue.index = i
+    return ordered, notes
+
+
+def render_captions(cues: list[Cue], fmt: str) -> str:
+    blocks = []
+    if fmt == "vtt":
+        blocks.append("WEBVTT")
+    for cue in cues:
+        timing = (
+            f"{format_timestamp(cue.start_ms, fmt)} --> "
+            f"{format_timestamp(cue.end_ms, fmt)}"
+        )
+        if fmt == "srt":
+            blocks.append("\n".join([str(cue.index), timing, *cue.lines]))
+        else:
+            blocks.append("\n".join([timing, *cue.lines]))
+    return "\n\n".join(blocks) + "\n"

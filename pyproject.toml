@@ -1,0 +1,31 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "captionqc"
+version = "1.0.0"
+description = "Validador de legibilidade de legendas SRT/VTT (CPS, duração, linhas, sobreposição, intervalo)"
+readme = "README.md"
+requires-python = ">=3.10"
+license = "MIT"
+license-files = ["LICENSE"]
+keywords = ["captions", "subtitles", "srt", "vtt", "accessibility", "quality-control"]
+classifiers = [
+  "Development Status :: 5 - Production/Stable",
+  "Environment :: Console",
+  "Intended Audience :: Developers",
+  "Operating System :: OS Independent",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.10",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Topic :: Multimedia :: Video",
+  "Topic :: Text Processing",
+]
+
+[project.scripts]
+captionqc = "captionqc.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
