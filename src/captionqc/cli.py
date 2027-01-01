@@ -16,6 +16,7 @@ from .core import (
     Thresholds,
     apply_safe_fixes,
     build_batch_report,
+    build_compare_report,
     build_report,
     check_cues,
     detect_format,
@@ -25,17 +26,18 @@ from .core import (
     render_csv,
     render_html,
     render_json,
+    render_rhythm_csv,
     render_sarif,
 )
 
-CAPTION_SUFFIXES = {".srt", ".vtt"}
+CAPTION_SUFFIXES = {".srt", ".vtt", ".ass", ".ssa"}
 
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="captionqc",
         description=(
-            "Valida legibilidade de legendas .srt/.vtt, de um arquivo ou de "
+            "Valida legibilidade de legendas .srt/.vtt/.ass/.ssa, de um arquivo ou de "
             "um diretório inteiro, e gera relatório em texto, JSON, HTML, CSV ou SARIF."
         ),
     )
@@ -43,7 +45,7 @@ def build_parser() -> argparse.ArgumentParser:
         "inputs",
         nargs="+",
         metavar="ENTRADA",
-        help="arquivo .srt/.vtt ou diretório com legendas (busca recursiva)",
+        help="arquivo .srt/.vtt/.ass/.ssa ou diretório com legendas (busca recursiva)",
     )
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     parser.add_argument(
@@ -61,6 +63,22 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--html", metavar="ARQUIVO", help="grava o relatório HTML neste arquivo")
     parser.add_argument("--csv", metavar="ARQUIVO", help="grava o relatório CSV neste arquivo")
     parser.add_argument("--sarif", metavar="ARQUIVO", help="grava o relatório SARIF 2.1.0 neste arquivo")
+    parser.add_argument(
+        "--rhythm-csv", metavar="ARQUIVO",
+        help="grava o ritmo por minuto em CSV, uma linha por minuto",
+    )
+    parser.add_argument(
+        "--compare", metavar="REFERENCIA",
+        help=(
+            "compara a entrada com outra legenda do mesmo vídeo e aponta "
+            "dessincronia legenda por legenda; com --fix, desloca a entrada "
+            "pelo deslocamento sistemático mediano"
+        ),
+    )
+    parser.add_argument("--sync-tolerance-ms", type=int, default=250,
+                        help="deslocamento até o qual a sincronia é ok (padrão 250)")
+    parser.add_argument("--sync-error-ms", type=int, default=1000,
+                        help="deslocamento acima do qual a sincronia é erro (padrão 1000)")
     parser.add_argument(
         "--fix",
         metavar="ARQUIVO",
@@ -189,12 +207,24 @@ def main(argv: list[str] | None = None) -> int:
     inputs = _collect_inputs(args.inputs)
     if not inputs:
         print(
-            "captionqc: nenhuma legenda .srt/.vtt encontrada na entrada",
+            "captionqc: nenhuma legenda .srt/.vtt/.ass/.ssa encontrada na entrada",
             file=sys.stderr,
         )
         return 2
 
     batch = len(inputs) > 1 or any(Path(raw).is_dir() for raw in args.inputs)
+    compare_path = Path(args.compare) if args.compare else None
+    if compare_path is not None:
+        if batch or len(inputs) != 1:
+            parser.error("--compare exige exatamente um arquivo de entrada")
+        if args.fix_dir:
+            parser.error("--compare usa --fix, não --fix-dir")
+        if not compare_path.is_file():
+            parser.error(f"referência de comparação não encontrada: {compare_path}")
+        if args.sync_tolerance_ms < 0 or args.sync_error_ms < args.sync_tolerance_ms:
+            parser.error(
+                "--sync-tolerance-ms deve ser não negativo e não superar --sync-error-ms"
+            )
     if args.fix and batch:
         parser.error("em lote, use --fix-dir em vez de --fix")
     if args.fix and args.fix_dir:
@@ -203,8 +233,12 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("--split-long exige --fix ou --fix-dir")
 
     input_resolved = {path.resolve() for path, _ in inputs}
+    if compare_path is not None:
+        input_resolved.add(compare_path.resolve())
     output_paths = [
-        Path(value) for value in (args.json, args.html, args.csv, args.sarif, args.fix) if value
+        Path(value)
+        for value in (args.json, args.html, args.csv, args.sarif, args.rhythm_csv, args.fix)
+        if value
     ]
     resolved_outputs = [output.resolve() for output in output_paths]
     if input_resolved & set(resolved_outputs):
@@ -247,11 +281,74 @@ def main(argv: list[str] | None = None) -> int:
             f"ok {summary['counts']['ok']} · alertas {summary['counts']['warning']} · "
             f"erros {summary['counts']['error']} · resultado: {summary['status']}"
         )
+        rhythm = summary.get("rhythm", {})
+        if rhythm:
+            busiest = rhythm.get("busiest_minute") or {}
+            silence = rhythm.get("longest_silence")
+            silence_text = (
+                f"maior silêncio {silence['gap_ms']} ms"
+                if silence else "sem silêncio entre legendas"
+            )
+            print(
+                f"  ritmo: {rhythm['cues_per_minute']:.1f} legendas/min · "
+                f"{rhythm['chars_per_minute']:.0f} caracteres/min · "
+                f"fala em {rhythm['coverage_ratio'] * 100:.0f}% do trecho · "
+                f"minuto mais cheio {busiest.get('minute', '—')} · {silence_text}"
+            )
         for cue in item["_reports"]:
             for issue in cue.issues:
                 print(f"  #{cue.index} [{issue.severity}] {issue.message}")
 
-    if batch:
+    compare_report = None
+    if compare_path is not None:
+        item = audited[0]
+        reference = _audit_one(
+            compare_path, compare_path.name, thresholds, args.profile
+        )
+        if item.get("error") or reference.get("error"):
+            bad = item if item.get("error") else reference
+            print(
+                f"captionqc: comparação impossível, {bad['source']} não pôde "
+                f"ser lida ({bad['error']})",
+                file=sys.stderr,
+            )
+            return 2
+        compare_report = build_compare_report(
+            item["source"], item["format"], item["_cues"],
+            reference["source"], reference["format"], reference["_cues"],
+            args.sync_tolerance_ms, args.sync_error_ms,
+        )
+        report = compare_report
+        summary = report["summary"]
+        print(
+            f"comparação: {summary['matched_pairs']} pares · "
+            f"ok {summary['counts']['ok']} · alertas {summary['counts']['warning']} · "
+            f"erros {summary['counts']['error']} · "
+            f"só na origem {summary['only_in_source']} · "
+            f"só na referência {summary['only_in_reference']} · "
+            f"resultado: {summary['status']}"
+        )
+        print(
+            f"  deslocamento mediano {summary['median_start_offset_ms']:+d} ms · "
+            f"p95 absoluto {summary['p95_abs_start_offset_ms']} ms · "
+            f"deriva {summary['drift_ms_per_minute']:+.1f} ms/min"
+        )
+        if summary["systematic_shift"]:
+            print(
+                "  deslocamento sistemático: mover a origem em "
+                f"{summary['suggested_shift_ms']:+d} ms alinha com a referência"
+            )
+        for pair in report["pairs"]:
+            for issue in pair["issues"]:
+                print(
+                    f"  #{pair['source_index']}↔#{pair['reference_index']} "
+                    f"[{issue['severity']}] {issue['message']}"
+                )
+        for cue in report["only_in_source"]:
+            print(f"  só na origem #{cue['index']}: {cue['text']}")
+        for cue in report["only_in_reference"]:
+            print(f"  só na referência #{cue['index']}: {cue['text']}")
+    elif batch:
         report = build_batch_report(
             [_public(item) for item in audited], thresholds, args.profile
         )
@@ -288,6 +385,11 @@ def main(argv: list[str] | None = None) -> int:
         if args.sarif:
             Path(args.sarif).write_text(render_sarif(report), encoding="utf-8")
             print(f"relatório SARIF: {args.sarif}")
+        if args.rhythm_csv:
+            Path(args.rhythm_csv).write_text(
+                render_rhythm_csv(report), encoding="utf-8"
+            )
+            print(f"ritmo por minuto CSV: {args.rhythm_csv}")
         if args.fix:
             item = audited[0]
             if item.get("error"):
@@ -296,7 +398,30 @@ def main(argv: list[str] | None = None) -> int:
                     file=sys.stderr,
                 )
                 return 2
-            fixed, notes = apply_safe_fixes(item["_cues"], thresholds, split_long=args.split_long)
+            cues_to_fix = item["_cues"]
+            shift_notes: list[str] = []
+            if compare_report is not None:
+                shift = compare_report["summary"]["suggested_shift_ms"]
+                if shift and compare_report["summary"]["matched_pairs"]:
+                    earliest = min(cue.start_ms for cue in cues_to_fix)
+                    applied = max(shift, -earliest)
+                    from dataclasses import replace as _replace
+
+                    cues_to_fix = [
+                        _replace(
+                            cue,
+                            start_ms=cue.start_ms + applied,
+                            end_ms=cue.end_ms + applied,
+                        )
+                        for cue in cues_to_fix
+                    ]
+                    shift_notes.append(
+                        f"deslocamento de sincronia aplicado: {applied:+d} ms"
+                        + (" (limitado para não começar antes de zero)"
+                           if applied != shift else "")
+                    )
+            fixed, notes = apply_safe_fixes(cues_to_fix, thresholds, split_long=args.split_long)
+            notes = shift_notes + notes
             Path(args.fix).write_text(
                 render_captions(fixed, item["format"]), encoding="utf-8"
             )
@@ -326,6 +451,9 @@ def main(argv: list[str] | None = None) -> int:
 
     if any(item.get("error") for item in audited):
         return 2
+    if compare_report is not None:
+        audit_errors = audited[0]["summary"]["counts"]["error"]
+        return 1 if compare_report["summary"]["status"] == "error" or audit_errors else 0
     if batch:
         return 1 if report["summary"]["counts"]["error"] else 0
     return 1 if report["summary"]["counts"]["error"] else 0

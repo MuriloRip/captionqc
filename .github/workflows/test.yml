@@ -62,3 +62,24 @@ jobs:
           python -c "import json; data=json.load(open('/tmp/v3.sarif')); assert data['version'] == '2.1.0'; assert data['runs'][0]['results']"
           grep -q "Depois mostramos" /tmp/v3.fixed.srt
           test "$(grep -c -- '-->' /tmp/v3.fixed.srt)" -eq 4
+      - name: Run ASS demo with rhythm CSV
+        shell: bash
+        run: |
+          set +e
+          captionqc examples/demo.ass --rhythm-csv /tmp/ritmo.csv --fix /tmp/demo.fixed.ass
+          code=$?
+          set -e
+          test "$code" -eq 1
+          test -s /tmp/ritmo.csv
+          grep -q "Style: Placa" /tmp/demo.fixed.ass
+          grep -q "Maria" /tmp/demo.fixed.ass
+      - name: Run compare demo and check exit code
+        shell: bash
+        run: |
+          set +e
+          captionqc examples/dessincronizada.srt --compare examples/referencia.srt --json /tmp/comparacao.json --html /tmp/comparacao.html --csv /tmp/comparacao.csv --sarif /tmp/comparacao.sarif --fix /tmp/dessincronizada.fixed.srt
+          code=$?
+          set -e
+          test "$code" -eq 1
+          python -c "import json; data=json.load(open('/tmp/comparacao.json')); assert data['mode'] == 'compare'; assert data['summary']['matched_pairs'] == 8; assert data['summary']['only_in_source'] == 1"
+          grep -q "00:00:01,400" /tmp/dessincronizada.fixed.srt

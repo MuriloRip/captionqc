@@ -1,0 +1,20 @@
+[Script Info]
+Title: Aula de demonstração
+ScriptType: v4.00+
+PlayResX: 640
+PlayResY: 360
+
+[V4+ Styles]
+Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
+Style: Default,Arial,20,&H00FFFFFF,&H0000FFFF,&H00000000,&H64000000,0,0,0,0,100,100,0,0,1,2,0,2,10,10,10,1
+Style: Placa,Arial,28,&H0000FFFF,&H0000FFFF,&H00000000,&H64000000,-1,0,0,0,100,100,0,0,1,2,0,8,10,10,10,1
+
+[Events]
+Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+Comment: 0,0:00:01.00,0:00:03.50,Default,,0,0,0,,nota de produção, não é legenda
+Dialogue: 0,0:00:01.00,0:00:03.50,Default,Maria,0,0,0,,Bem-vindo à aula.\NHoje falamos de sincronia.
+Dialogue: 0,0:00:04.00,0:00:05.00,Default,João,0,0,0,,Esta frase passa rápido demais para quem está lendo a tela agora.
+Dialogue: 0,0:00:05.50,0:00:08.00,Placa,,0,0,0,,{\pos(320,40)}Capítulo 1
+Dialogue: 0,0:01:02.00,0:01:05.00,Default,Maria,0,0,0,,Um minuto depois, o ritmo muda.
+Dialogue: 0,0:01:05.50,0:01:08.50,Default,Maria,0,0,0,,E a legenda acompanha a fala.
+Dialogue: 0,0:02:10.00,0:02:13.00,Default,João,0,0,0,,No fim, revisamos o que foi dito.

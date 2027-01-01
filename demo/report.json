@@ -1,6 +1,6 @@
 {
   "tool": "CaptionQC",
-  "version": "3.0.0",
+  "version": "4.0.0",
   "profile": "padrao",
   "source": "demo.srt",
   "format": "srt",
@@ -59,7 +59,45 @@
         ],
         "text": "E esta começa antes da anterior terminar."
       }
-    ]
+    ],
+    "rhythm": {
+      "duration_ms": 15000,
+      "first_start_ms": 1000,
+      "last_end_ms": 16000,
+      "speaking_ms": 13460,
+      "coverage_ratio": 0.8973,
+      "cues_per_minute": 24.0,
+      "chars_per_minute": 1000.0,
+      "busiest_minute": {
+        "minute": 0,
+        "cue_count": 6,
+        "char_count": 250
+      },
+      "longest_silence": {
+        "gap_ms": 500,
+        "after_cue": 1,
+        "before_cue": 2,
+        "start_ms": 3500,
+        "end_ms": 4000
+      },
+      "minutes": [
+        {
+          "minute": 0,
+          "start_ms": 0,
+          "end_ms": 16000,
+          "cue_count": 6,
+          "char_count": 250,
+          "word_count": 43,
+          "speaking_ms": 13460,
+          "silence_ms": 2540,
+          "coverage_ratio": 0.8413,
+          "avg_cps": 17.91,
+          "max_cps": 69.0,
+          "warning_count": 1,
+          "error_count": 2
+        }
+      ]
+    }
   },
   "cues": [
     {
@@ -79,7 +117,9 @@
       "status": "ok",
       "issues": [],
       "identifier": null,
-      "settings": ""
+      "settings": "",
+      "style": "",
+      "speaker": ""
     },
     {
       "index": 2,
@@ -108,7 +148,9 @@
         }
       ],
       "identifier": null,
-      "settings": ""
+      "settings": "",
+      "style": "",
+      "speaker": ""
     },
     {
       "index": 3,
@@ -132,7 +174,9 @@
         }
       ],
       "identifier": null,
-      "settings": ""
+      "settings": "",
+      "style": "",
+      "speaker": ""
     },
     {
       "index": 4,
@@ -156,7 +200,9 @@
         }
       ],
       "identifier": null,
-      "settings": ""
+      "settings": "",
+      "style": "",
+      "speaker": ""
     },
     {
       "index": 5,
@@ -174,7 +220,9 @@
       "status": "ok",
       "issues": [],
       "identifier": null,
-      "settings": ""
+      "settings": "",
+      "style": "",
+      "speaker": ""
     },
     {
       "index": 6,
@@ -192,7 +240,9 @@
       "status": "ok",
       "issues": [],
       "identifier": null,
-      "settings": ""
+      "settings": "",
+      "style": "",
+      "speaker": ""
     }
   ]
 }

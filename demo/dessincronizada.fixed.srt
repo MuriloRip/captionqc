@@ -1,0 +1,35 @@
+1
+00:00:01,400 --> 00:00:03,900
+Bem-vindo à aula.
+
+2
+00:00:04,500 --> 00:00:07,000
+Hoje falamos de sincronia.
+
+3
+00:00:19,700 --> 00:00:22,200
+Primeiro, o problema.
+
+4
+00:00:39,900 --> 00:00:42,400
+Depois, a causa dele.
+
+5
+00:01:00,100 --> 00:01:02,600
+Um minuto de aula.
+
+6
+00:01:30,300 --> 00:01:32,800
+Quase no fim do trecho.
+
+7
+00:02:00,500 --> 00:02:03,000
+Revisando o que foi dito.
+
+8
+00:02:30,600 --> 00:02:33,100
+Até a próxima aula.
+
+9
+00:02:39,000 --> 00:02:41,500
+Fala que só existe nesta versão.

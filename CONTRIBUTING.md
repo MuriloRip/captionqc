@@ -1,7 +1,7 @@
 # Contribuindo
 
 O CaptionQC é uma ferramenta pequena e de escopo fechado: validar a
-legibilidade de arquivos SRT/VTT localmente. Correções de bug, testes de borda
+legibilidade de arquivos SRT/VTT/ASS/SSA localmente. Correções de bug, testes de borda
 e melhorias de documentação são bem-vindas. Transcrição, tradução, edição de
 vídeo e sincronização automática com áudio ficam fora do projeto.
 

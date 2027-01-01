@@ -2,15 +2,17 @@
 
 Legenda sincronizada nem sempre é legenda legível. Às vezes o texto passa
 rápido demais, a linha fica comprida, uma fala sobrepõe a outra ou o intervalo
-entre elas é curto demais para acompanhar. O CaptionQC lê arquivos SRT e VTT,
-aponta esses problemas legenda por legenda e, quando a correção não exige
-inventar texto nem tempo novo, gera uma cópia corrigida.
+entre elas é curto demais para acompanhar. O CaptionQC lê arquivos SRT, VTT,
+ASS e SSA, aponta esses problemas legenda por legenda e, quando a correção
+não exige inventar texto nem tempo novo, gera uma cópia corrigida. Também
+compara duas legendas do mesmo vídeo para achar dessincronia e mostra o
+ritmo de leitura minuto a minuto.
 
 Serve para revisar legenda de vídeo, curso, streaming ou conteúdo acessível
 antes de publicar. Roda na sua máquina, usa só a biblioteca padrão do Python
 e não envia arquivo nenhum para fora.
 
-![Fluxo do CaptionQC: uma legenda SRT ou VTT, ou uma pasta de legendas, passa pela auditoria de velocidade, duração, linhas, sobreposição e intervalo, gerando relatórios e, opcionalmente, uma cópia com correções seguras](docs/assets/fluxo.png)
+![Fluxo do CaptionQC: uma legenda SRT, VTT, ASS ou SSA, ou uma pasta de legendas, passa pela auditoria de velocidade, duração, linhas, sobreposição, intervalo e ritmo, gerando relatórios e, opcionalmente, uma cópia com correções seguras](docs/assets/fluxo.png)
 
 ## Instalação
 
@@ -37,9 +39,10 @@ Um arquivo:
 captionqc legenda.srt
 captionqc legenda.srt --json relatorio.json --html relatorio.html --csv relatorio.csv --sarif relatorio.sarif
 captionqc legenda.vtt --fix legenda-corrigida.vtt
+captionqc legenda.ass --rhythm-csv ritmo.csv
 ```
 
-Um diretório inteiro, com busca recursiva por `.srt` e `.vtt`:
+Um diretório inteiro, com busca recursiva por `.srt`, `.vtt`, `.ass` e `.ssa`:
 
 ```bash
 captionqc legendas/ --json lote.json --html lote.html --csv lote.csv --sarif lote.sarif
@@ -60,6 +63,47 @@ Também dá para passar vários arquivos de uma vez:
 ```bash
 captionqc aula-01.srt aula-02.vtt --csv relatorio.csv
 ```
+
+## Comparar sincronia
+
+Quando existem duas legendas do mesmo vídeo — por exemplo a sua e uma de
+referência, ou a mesma fala em outro idioma — `--compare` alinha as legendas
+dos dois arquivos e aponta a dessincronia de cada par:
+
+```bash
+captionqc minha.srt --compare referencia.srt --json comparacao.json --html comparacao.html
+captionqc minha.srt --compare referencia.srt --fix minha-alinhada.srt
+```
+
+O relatório separa três coisas que costumam se misturar:
+
+- **deslocamento constante**: todas as legendas atrasadas pelo mesmo tempo.
+  A mediana dos deslocamentos diz quanto mover; com `--fix`, a cópia já sai
+  deslocada por esse valor;
+- **deriva**: o atraso cresce ao longo do vídeo (em ms/min), típico de
+  legenda feita para outra taxa de quadros. Deslocar não resolve; o
+  relatório mostra a taxa para você decidir;
+- **legenda sem correspondente**: fala que só existe de um lado. Ela é
+  listada à parte e não desloca o pareamento das seguintes.
+
+O alinhamento usa ordem, proximidade de tempo e semelhança de texto, então
+tradução também pareia. Deslocamento até 250 ms é ok, até 1000 ms é alerta e
+acima disso é erro; ajuste com `--sync-tolerance-ms` e `--sync-error-ms`.
+Legenda sem correspondente e erro de sincronia fazem o código de saída ser 1.
+
+![Comparação de sincronia do CaptionQC entre dessincronizada.srt e referencia.srt, com oito pares, deslocamento mediano de 1000 ms, deriva de 484 ms por minuto e uma fala só na origem](docs/assets/comparacao.png)
+
+## Ritmo por minuto
+
+Todo relatório traz o ritmo de leitura: legendas, caracteres, palavras,
+tempo de fala, silêncio, cobertura e CPS médio de cada minuto, além de
+legendas por minuto, minuto mais cheio e maior silêncio do arquivo. Serve
+para achar o trecho em que a fala acelera demais ou a legenda some por um
+tempo longo, coisa que a média do arquivo inteiro esconde.
+
+O terminal resume em uma linha, o HTML mostra a tabela com barra de volume
+e `--rhythm-csv` grava uma linha por minuto para abrir em planilha. No lote,
+cada arquivo tem o seu ritmo; na comparação, os dois lados têm.
 
 ## Perfis
 
@@ -93,12 +137,19 @@ A pasta `examples/` traz material para testar sem procurar legenda:
   identificador e posicionamento.
 - `examples/v3.srt`: maiúsculas, repetição consecutiva e uma legenda longa
   que pode ser dividida com `--split-long`.
+- `examples/demo.ass`: ASS com estilo, falante, placa posicionada, nota de
+  produção e uma fala rápida demais, espalhado por três minutos.
+- `examples/referencia.srt` e `examples/dessincronizada.srt`: par para
+  comparação, com atraso que cresce de 400 ms para 1600 ms e uma fala a
+  mais na versão dessincronizada.
 
 ```bash
 captionqc examples/demo.srt --json demo/report.json --html demo/report.html --csv demo/report.csv --fix demo/demo.fixed.srt
 captionqc examples/demo.vtt
 captionqc examples/lote --profile curso --json demo/lote-report.json --html demo/lote-report.html --csv demo/lote-report.csv --sarif demo/lote-report.sarif
 captionqc examples/v3.srt --sarif demo/v3-report.sarif --fix demo/v3.fixed.srt --split-long
+captionqc examples/demo.ass --json demo/v4-ass-report.json --html demo/v4-ass-report.html --rhythm-csv demo/v4-rhythm.csv --fix demo/demo.fixed.ass
+captionqc examples/dessincronizada.srt --compare examples/referencia.srt --json demo/v4-compare.json --html demo/v4-compare.html --csv demo/v4-compare.csv --sarif demo/v4-compare.sarif --fix demo/dessincronizada.fixed.srt
 ```
 
 No SRT de demonstração são 3 legendas ok, 1 alerta e 2 erros: uma legenda
@@ -108,8 +159,9 @@ relatórios gerados ficam em `demo/`.
 
 ![Terminal executando o CaptionQC no arquivo examples/demo.srt, com 3 legendas ok, 1 alerta e 2 erros, além dos caminhos dos relatórios JSON, HTML e CSV e da cópia corrigida](docs/assets/terminal.png)
 
-O relatório HTML mostra cada legenda com tempo, duração, intervalo,
-velocidade de leitura, status, texto e motivo do problema:
+O relatório HTML mostra o ritmo por minuto e cada legenda com tempo,
+duração, intervalo, velocidade de leitura, status, texto e motivo do
+problema:
 
 ![Relatório HTML do CaptionQC para demo.srt, com seis legendas em tabela, três ok, um alerta de intervalo curto e dois erros por velocidade, linha longa e sobreposição](docs/assets/relatorio-html.png)
 
@@ -175,7 +227,11 @@ recomendada. Sem essas condições, a legenda fica intacta. O texto não é
 reescrito; só ganha uma fronteira de legenda e quebras de linha.
 
 No WebVTT, identificador da legenda e posicionamento/estilo (`cue settings`,
-como `align:center` ou `line:90%`) são preservados na cópia. Na divisão, a
+como `align:center` ou `line:90%`) são preservados na cópia. No ASS/SSA, a
+cópia preserva estilo, nome de quem fala, os demais campos do evento e as
+tags de posicionamento; linhas `Comment` de produção não viram legenda nem
+entram na cópia. Na comparação, `--fix` desloca todas as legendas pelo
+deslocamento sistemático mediano antes das outras correções seguras. Na divisão, a
 segunda parte recebe identificador derivado para não duplicar o original.
 Ele não tenta ressincronizar com a fala. Quando remover a sobreposição
 zeraria a duração, a legenda fica como está e o problema continua no
@@ -184,7 +240,12 @@ relatório. Saída nunca sobrescreve a entrada.
 ## Limites
 
 - Não avalia sincronia com o áudio, ortografia, tradução ou qualidade da
-  transcrição.
+  transcrição. A comparação mede uma legenda contra outra, não contra a
+  fala; se a referência estiver errada, o deslocamento sai errado junto.
+- ASS/SSA: lê a seção `[Events]` e os estilos usados; não interpreta
+  animação, karaokê nem desenho além de ignorar o desenho na contagem de
+  caracteres. A cópia corrigida regenera o cabeçalho e os estilos com valores
+  padrão, então fonte e cor personalizadas do original não são mantidas.
 - Não sabe se a quebra de linha faz sentido na frase.
 - Arquivo VTT precisa do cabeçalho `WEBVTT`; bloco malformado gera erro em vez
   de ser ignorado em silêncio.
@@ -197,7 +258,8 @@ python3 -m unittest discover -s tests -v
 ```
 
 A CI roda os testes em Python 3.10, 3.11 e 3.12, instala o pacote e executa
-os exemplos, incluindo lote, SARIF e divisão opt-in. Para contribuir, veja
+os exemplos, incluindo lote, SARIF, divisão opt-in, ASS com ritmo e a
+comparação de sincronia. Para contribuir, veja
 [CONTRIBUTING.md](CONTRIBUTING.md). Mudanças por versão estão no
 [CHANGELOG.md](CHANGELOG.md); relatos de segurança seguem
 [SECURITY.md](SECURITY.md).

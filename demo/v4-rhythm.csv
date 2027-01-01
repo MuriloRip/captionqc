@@ -1,0 +1,4 @@
+source,minute,start_ms,end_ms,cue_count,char_count,word_count,speaking_ms,silence_ms,coverage_ratio,avg_cps,max_cps,warning_count,error_count
+demo.ass,0,0,60000,3,119,21,6000,54000,0.1,19.83,65.0,0,1
+demo.ass,1,60000,120000,2,60,12,6000,54000,0.1,10.0,10.33,0,0
+demo.ass,2,120000,133000,1,33,7,3000,10000,0.2308,11.0,11.0,0,0

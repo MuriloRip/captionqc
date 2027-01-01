@@ -6,7 +6,7 @@
       "tool": {
         "driver": {
           "name": "CaptionQC",
-          "version": "3.0.0",
+          "version": "4.0.0",
           "informationUri": "https://github.com/MuriloRip/captionqc",
           "rules": [
             {
@@ -82,7 +82,9 @@
             "endMs": 5000,
             "durationMs": 1000,
             "cps": 69.0,
-            "identifier": null
+            "identifier": null,
+            "style": "",
+            "speaker": ""
           }
         },
         {
@@ -114,7 +116,9 @@
             "endMs": 5000,
             "durationMs": 1000,
             "cps": 69.0,
-            "identifier": null
+            "identifier": null,
+            "style": "",
+            "speaker": ""
           }
         },
         {
@@ -146,7 +150,9 @@
             "endMs": 8000,
             "durationMs": 2500,
             "cps": 12.8,
-            "identifier": null
+            "identifier": null,
+            "style": "",
+            "speaker": ""
           }
         },
         {
@@ -178,7 +184,9 @@
             "endMs": 10000,
             "durationMs": 2500,
             "cps": 16.4,
-            "identifier": null
+            "identifier": null,
+            "style": "",
+            "speaker": ""
           }
         }
       ],
@@ -227,7 +235,45 @@
               ],
               "text": "E esta começa antes da anterior terminar."
             }
-          ]
+          ],
+          "rhythm": {
+            "duration_ms": 15000,
+            "first_start_ms": 1000,
+            "last_end_ms": 16000,
+            "speaking_ms": 13460,
+            "coverage_ratio": 0.8973,
+            "cues_per_minute": 24.0,
+            "chars_per_minute": 1000.0,
+            "busiest_minute": {
+              "minute": 0,
+              "cue_count": 6,
+              "char_count": 250
+            },
+            "longest_silence": {
+              "gap_ms": 500,
+              "after_cue": 1,
+              "before_cue": 2,
+              "start_ms": 3500,
+              "end_ms": 4000
+            },
+            "minutes": [
+              {
+                "minute": 0,
+                "start_ms": 0,
+                "end_ms": 16000,
+                "cue_count": 6,
+                "char_count": 250,
+                "word_count": 43,
+                "speaking_ms": 13460,
+                "silence_ms": 2540,
+                "coverage_ratio": 0.8413,
+                "avg_cps": 17.91,
+                "max_cps": 69.0,
+                "warning_count": 1,
+                "error_count": 2
+              }
+            ]
+          }
         }
       }
     }

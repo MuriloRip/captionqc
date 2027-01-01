@@ -84,7 +84,7 @@ class TestSarifAndBatchSummary(unittest.TestCase):
         self.assertEqual(sarif["version"], "2.1.0")
         run = sarif["runs"][0]
         self.assertEqual(run["tool"]["driver"]["name"], "CaptionQC")
-        self.assertEqual(run["tool"]["driver"]["version"], "3.0.0")
+        self.assertEqual(run["tool"]["driver"]["version"], "4.0.0")
         rule_ids = {rule["id"] for rule in run["tool"]["driver"]["rules"]}
         self.assertTrue({"all_caps_text", "repeated_cue"} <= rule_ids)
         self.assertTrue(run["results"])

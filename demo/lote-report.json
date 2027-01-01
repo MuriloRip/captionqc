@@ -1,6 +1,6 @@
 {
   "tool": "CaptionQC",
-  "version": "3.0.0",
+  "version": "4.0.0",
   "profile": "curso",
   "thresholds": {
     "max_cps_warning": 17.0,
@@ -54,7 +54,25 @@
             ],
             "text": "Frase longa demais para um segundo só de tela aqui."
           }
-        ]
+        ],
+        "rhythm": {
+          "duration_ms": 4000,
+          "coverage_ratio": 0.875,
+          "cues_per_minute": 30.0,
+          "chars_per_minute": 1155.0,
+          "busiest_minute": {
+            "minute": 0,
+            "cue_count": 2,
+            "char_count": 77
+          },
+          "longest_silence": {
+            "gap_ms": 500,
+            "after_cue": 1,
+            "before_cue": 2,
+            "start_ms": 3500,
+            "end_ms": 4000
+          }
+        }
       },
       {
         "source": "aula-02.vtt",
@@ -78,14 +96,32 @@
             ],
             "text": "Nesta aula, vamos começar / com calma e clareza."
           }
-        ]
+        ],
+        "rhythm": {
+          "duration_ms": 5500,
+          "coverage_ratio": 0.9091,
+          "cues_per_minute": 21.82,
+          "chars_per_minute": 774.55,
+          "busiest_minute": {
+            "minute": 0,
+            "cue_count": 2,
+            "char_count": 71
+          },
+          "longest_silence": {
+            "gap_ms": 500,
+            "after_cue": 1,
+            "before_cue": 2,
+            "start_ms": 3500,
+            "end_ms": 4000
+          }
+        }
       }
     ]
   },
   "files": [
     {
       "tool": "CaptionQC",
-      "version": "3.0.0",
+      "version": "4.0.0",
       "profile": "curso",
       "source": "aula-01.srt",
       "format": "srt",
@@ -123,7 +159,45 @@
             ],
             "text": "Frase longa demais para um segundo só de tela aqui."
           }
-        ]
+        ],
+        "rhythm": {
+          "duration_ms": 4000,
+          "first_start_ms": 1000,
+          "last_end_ms": 5000,
+          "speaking_ms": 3500,
+          "coverage_ratio": 0.875,
+          "cues_per_minute": 30.0,
+          "chars_per_minute": 1155.0,
+          "busiest_minute": {
+            "minute": 0,
+            "cue_count": 2,
+            "char_count": 77
+          },
+          "longest_silence": {
+            "gap_ms": 500,
+            "after_cue": 1,
+            "before_cue": 2,
+            "start_ms": 3500,
+            "end_ms": 4000
+          },
+          "minutes": [
+            {
+              "minute": 0,
+              "start_ms": 0,
+              "end_ms": 5000,
+              "cue_count": 2,
+              "char_count": 77,
+              "word_count": 14,
+              "speaking_ms": 3500,
+              "silence_ms": 1500,
+              "coverage_ratio": 0.7,
+              "avg_cps": 22.0,
+              "max_cps": 51.0,
+              "warning_count": 0,
+              "error_count": 1
+            }
+          ]
+        }
       },
       "cues": [
         {
@@ -142,7 +216,9 @@
           "status": "ok",
           "issues": [],
           "identifier": null,
-          "settings": ""
+          "settings": "",
+          "style": "",
+          "speaker": ""
         },
         {
           "index": 2,
@@ -176,13 +252,15 @@
             }
           ],
           "identifier": null,
-          "settings": ""
+          "settings": "",
+          "style": "",
+          "speaker": ""
         }
       ]
     },
     {
       "tool": "CaptionQC",
-      "version": "3.0.0",
+      "version": "4.0.0",
       "profile": "curso",
       "source": "aula-02.vtt",
       "format": "vtt",
@@ -218,7 +296,45 @@
             ],
             "text": "Nesta aula, vamos começar / com calma e clareza."
           }
-        ]
+        ],
+        "rhythm": {
+          "duration_ms": 5500,
+          "first_start_ms": 1000,
+          "last_end_ms": 6500,
+          "speaking_ms": 5000,
+          "coverage_ratio": 0.9091,
+          "cues_per_minute": 21.82,
+          "chars_per_minute": 774.55,
+          "busiest_minute": {
+            "minute": 0,
+            "cue_count": 2,
+            "char_count": 71
+          },
+          "longest_silence": {
+            "gap_ms": 500,
+            "after_cue": 1,
+            "before_cue": 2,
+            "start_ms": 3500,
+            "end_ms": 4000
+          },
+          "minutes": [
+            {
+              "minute": 0,
+              "start_ms": 0,
+              "end_ms": 6500,
+              "cue_count": 2,
+              "char_count": 71,
+              "word_count": 12,
+              "speaking_ms": 5000,
+              "silence_ms": 1500,
+              "coverage_ratio": 0.7692,
+              "avg_cps": 14.2,
+              "max_cps": 18.4,
+              "warning_count": 1,
+              "error_count": 0
+            }
+          ]
+        }
       },
       "cues": [
         {
@@ -237,7 +353,9 @@
           "status": "ok",
           "issues": [],
           "identifier": "abertura",
-          "settings": "align:center position:50%"
+          "settings": "align:center position:50%",
+          "style": "",
+          "speaker": ""
         },
         {
           "index": 2,
@@ -262,7 +380,9 @@
             }
           ],
           "identifier": null,
-          "settings": "line:90%"
+          "settings": "line:90%",
+          "style": "",
+          "speaker": ""
         }
       ]
     }

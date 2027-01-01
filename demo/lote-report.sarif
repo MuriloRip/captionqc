@@ -6,7 +6,7 @@
       "tool": {
         "driver": {
           "name": "CaptionQC",
-          "version": "3.0.0",
+          "version": "4.0.0",
           "informationUri": "https://github.com/MuriloRip/captionqc",
           "rules": [
             {
@@ -82,7 +82,9 @@
             "endMs": 5000,
             "durationMs": 1000,
             "cps": 51.0,
-            "identifier": null
+            "identifier": null,
+            "style": "",
+            "speaker": ""
           }
         },
         {
@@ -114,7 +116,9 @@
             "endMs": 5000,
             "durationMs": 1000,
             "cps": 51.0,
-            "identifier": null
+            "identifier": null,
+            "style": "",
+            "speaker": ""
           }
         },
         {
@@ -146,7 +150,9 @@
             "endMs": 5000,
             "durationMs": 1000,
             "cps": 51.0,
-            "identifier": null
+            "identifier": null,
+            "style": "",
+            "speaker": ""
           }
         },
         {
@@ -178,7 +184,9 @@
             "endMs": 6500,
             "durationMs": 2500,
             "cps": 18.4,
-            "identifier": null
+            "identifier": null,
+            "style": "",
+            "speaker": ""
           }
         }
       ],
@@ -224,7 +232,25 @@
                   ],
                   "text": "Frase longa demais para um segundo só de tela aqui."
                 }
-              ]
+              ],
+              "rhythm": {
+                "duration_ms": 4000,
+                "coverage_ratio": 0.875,
+                "cues_per_minute": 30.0,
+                "chars_per_minute": 1155.0,
+                "busiest_minute": {
+                  "minute": 0,
+                  "cue_count": 2,
+                  "char_count": 77
+                },
+                "longest_silence": {
+                  "gap_ms": 500,
+                  "after_cue": 1,
+                  "before_cue": 2,
+                  "start_ms": 3500,
+                  "end_ms": 4000
+                }
+              }
             },
             {
               "source": "aula-02.vtt",
@@ -248,7 +274,25 @@
                   ],
                   "text": "Nesta aula, vamos começar / com calma e clareza."
                 }
-              ]
+              ],
+              "rhythm": {
+                "duration_ms": 5500,
+                "coverage_ratio": 0.9091,
+                "cues_per_minute": 21.82,
+                "chars_per_minute": 774.55,
+                "busiest_minute": {
+                  "minute": 0,
+                  "cue_count": 2,
+                  "char_count": 71
+                },
+                "longest_silence": {
+                  "gap_ms": 500,
+                  "after_cue": 1,
+                  "before_cue": 2,
+                  "start_ms": 3500,
+                  "end_ms": 4000
+                }
+              }
             }
           ]
         }

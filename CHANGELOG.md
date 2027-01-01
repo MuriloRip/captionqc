@@ -3,6 +3,38 @@
 Todas as mudanças relevantes do CaptionQC ficam registradas aqui. O projeto
 segue [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
+## [4.0.0] - 2027-01-01
+
+### Adicionado
+
+- Entrada ASS e SSA: lê a seção `[Events]` pelo `Format` do arquivo,
+  ignora linhas `Comment`, guarda estilo e nome de quem fala, e não conta
+  tags de posicionamento nem desenho vetorial como texto. A cópia corrigida
+  sai em ASS/SSA preservando estilo, falante, campos originais e tags de
+  posicionamento. Lote passa a coletar `.ass` e `.ssa` também.
+- Comparação de sincronia com `--compare REFERENCIA`: alinha as legendas de
+  dois arquivos do mesmo vídeo por ordem, tempo e semelhança de texto,
+  aponta dessincronia legenda por legenda e separa deslocamento constante
+  (mediana) de deriva ao longo do tempo (ms/min). Legenda que só existe de
+  um lado aparece como sem correspondente, sem deslocar os pares seguintes.
+  Com `--fix`, a cópia sai deslocada pelo deslocamento sistemático mediano.
+  Tolerância e erro configuráveis com `--sync-tolerance-ms` e
+  `--sync-error-ms`. Relatórios da comparação saem em terminal, JSON, HTML,
+  CSV e SARIF.
+- Ritmo por minuto: cada relatório traz legendas, caracteres, palavras,
+  tempo de fala, silêncio, cobertura e CPS médio por minuto, além de
+  legendas/minuto, minuto mais cheio e maior silêncio do arquivo. O HTML
+  mostra a tabela com barra de volume e `--rhythm-csv` grava uma linha por
+  minuto para planilha.
+
+### Compatibilidade
+
+- Comandos, códigos de saída e campos existentes continuam valendo. O JSON
+  ganhou `summary.rhythm` e, em cada legenda, `style` e `speaker` (vazios
+  fora de ASS/SSA). O CSV ganhou as colunas `style` e `speaker` no fim.
+  Comparação é modo novo: o código de saída é 1 quando há erro de sincronia,
+  legenda sem correspondente ou erro de legibilidade na origem.
+
 ## [3.0.0] - 2027-01-01
 
 ### Adicionado

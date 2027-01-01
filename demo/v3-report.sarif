@@ -6,7 +6,7 @@
       "tool": {
         "driver": {
           "name": "CaptionQC",
-          "version": "3.0.0",
+          "version": "4.0.0",
           "informationUri": "https://github.com/MuriloRip/captionqc",
           "rules": [
             {
@@ -82,7 +82,9 @@
             "endMs": 3500,
             "durationMs": 2500,
             "cps": 14.0,
-            "identifier": null
+            "identifier": null,
+            "style": "",
+            "speaker": ""
           }
         },
         {
@@ -114,7 +116,9 @@
             "endMs": 6500,
             "durationMs": 2500,
             "cps": 14.0,
-            "identifier": null
+            "identifier": null,
+            "style": "",
+            "speaker": ""
           }
         },
         {
@@ -146,7 +150,9 @@
             "endMs": 15000,
             "durationMs": 8000,
             "cps": 15.62,
-            "identifier": null
+            "identifier": null,
+            "style": "",
+            "speaker": ""
           }
         },
         {
@@ -178,7 +184,9 @@
             "endMs": 15000,
             "durationMs": 8000,
             "cps": 15.62,
-            "identifier": null
+            "identifier": null,
+            "style": "",
+            "speaker": ""
           }
         }
       ],
@@ -227,7 +235,45 @@
               ],
               "text": "Esta frase está toda em maiúsculas."
             }
-          ]
+          ],
+          "rhythm": {
+            "duration_ms": 14000,
+            "first_start_ms": 1000,
+            "last_end_ms": 15000,
+            "speaking_ms": 13000,
+            "coverage_ratio": 0.9286,
+            "cues_per_minute": 12.86,
+            "chars_per_minute": 835.71,
+            "busiest_minute": {
+              "minute": 0,
+              "cue_count": 3,
+              "char_count": 195
+            },
+            "longest_silence": {
+              "gap_ms": 500,
+              "after_cue": 1,
+              "before_cue": 2,
+              "start_ms": 3500,
+              "end_ms": 4000
+            },
+            "minutes": [
+              {
+                "minute": 0,
+                "start_ms": 0,
+                "end_ms": 15000,
+                "cue_count": 3,
+                "char_count": 195,
+                "word_count": 31,
+                "speaking_ms": 13000,
+                "silence_ms": 2000,
+                "coverage_ratio": 0.8667,
+                "avg_cps": 15.0,
+                "max_cps": 15.62,
+                "warning_count": 2,
+                "error_count": 1
+              }
+            ]
+          }
         }
       }
     }

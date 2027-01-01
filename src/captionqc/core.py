@@ -6,12 +6,14 @@ floating-point drift in overlap/gap calculations.
 from __future__ import annotations
 
 import csv
+import difflib
 import hashlib
 import html
 import io
 import json
 import math
 import re
+import statistics
 from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 
@@ -26,6 +28,19 @@ TIMING_RE = re.compile(
 
 SEVERITY_ORDER = {"ok": 0, "warning": 1, "error": 2}
 
+ASS_OVERRIDE_RE = re.compile(r"\{[^}]*\}")
+ASS_DRAWING_RE = re.compile(
+    r"\{[^}]*\\p[1-9][^}]*\}.*?\{[^}]*\\p0[^}]*\}", re.DOTALL
+)
+
+
+def _visible_line(line: str) -> str:
+    """Visible text of one line: no HTML tags, no ASS override/drawing."""
+    text = ASS_DRAWING_RE.sub("", line)
+    text = ASS_OVERRIDE_RE.sub("", text)
+    text = TAG_RE.sub("", text)
+    return text.replace("\\h", " ").strip()
+
 
 @dataclass
 class Cue:
@@ -35,6 +50,10 @@ class Cue:
     lines: list[str] = field(default_factory=list)
     identifier: str | None = None  # WebVTT cue identifier, when present
     settings: str = ""  # WebVTT cue settings after the end timestamp
+    style: str = ""  # ASS/SSA style name, when present
+    speaker: str = ""  # ASS/SSA Name/Actor field, when present
+    ass_format: tuple[str, ...] = ()  # original ASS/SSA Events field order
+    ass_fields: tuple[str, ...] = ()  # original ASS/SSA field values
 
     @property
     def duration_ms(self) -> int:
@@ -47,7 +66,7 @@ class Cue:
     @property
     def visible_text(self) -> str:
         """Text without markup tags, lines joined by a single space."""
-        parts = [TAG_RE.sub("", line).strip() for line in self.lines]
+        parts = [_visible_line(line) for line in self.lines]
         return " ".join(part for part in parts if part)
 
     @property
@@ -188,6 +207,8 @@ class CueReport:
     issues: list[Issue] = field(default_factory=list)
     identifier: str | None = None
     settings: str = ""
+    style: str = ""
+    speaker: str = ""
 
 
 def parse_timestamp(value: str) -> int:
@@ -211,6 +232,11 @@ def format_timestamp(ms: int, fmt: str) -> str:
     hours, rem = divmod(ms, 3_600_000)
     minutes, rem = divmod(rem, 60_000)
     seconds, millis = divmod(rem, 1000)
+    if fmt in ("ass", "ssa"):
+        centis = round(millis / 10)
+        if centis == 100:
+            return format_timestamp(ms + 10, fmt)
+        return f"{hours}:{minutes:02d}:{seconds:02d}.{centis:02d}"
     sep = "," if fmt == "srt" else "."
     return f"{hours:02d}:{minutes:02d}:{seconds:02d}{sep}{millis:03d}"
 
@@ -221,9 +247,15 @@ def detect_format(path: str | Path, content: str) -> str:
         return "srt"
     if suffix == ".vtt":
         return "vtt"
-    if content.lstrip("\ufeff \r\n").startswith("WEBVTT"):
+    if suffix in (".ass", ".ssa"):
+        return suffix.lstrip(".")
+    stripped = content.lstrip("\ufeff \r\n")
+    if stripped.startswith("WEBVTT"):
         return "vtt"
-    raise ValueError("formato não suportado: use um arquivo .srt ou .vtt")
+    lowered = stripped.lower()
+    if "[events]" in lowered and ("dialogue:" in lowered or "format:" in lowered):
+        return "ass"
+    raise ValueError("formato não suportado: use um arquivo .srt, .vtt, .ass ou .ssa")
 
 
 def parse_captions(content: str, fmt: str) -> list[Cue]:
@@ -234,6 +266,8 @@ def parse_captions(content: str, fmt: str) -> list[Cue]:
     offending block when a timing line cannot be parsed.
     """
     content = content.lstrip("\ufeff").replace("\r\n", "\n").replace("\r", "\n")
+    if fmt in ("ass", "ssa"):
+        return _parse_ass(content, fmt)
     if fmt == "vtt" and not content.lstrip().startswith("WEBVTT"):
         raise ValueError("arquivo VTT sem cabeçalho WEBVTT")
     blocks = re.split(r"\n\s*\n", content.strip())
@@ -277,6 +311,91 @@ def parse_captions(content: str, fmt: str) -> list[Cue]:
         )
     return cues
 
+
+
+def _parse_ass_timestamp(value: str) -> int:
+    """ASS/SSA time: H:MM:SS.cc (centiseconds; milliseconds tolerated)."""
+    match = re.fullmatch(r"(\d+):(\d{2}):(\d{2})\.(\d{1,3})", value.strip())
+    if not match:
+        raise ValueError(f"timestamp ASS/SSA inválido: {value!r}")
+    hours, minutes, seconds, frac = match.groups()
+    if int(minutes) >= 60 or int(seconds) >= 60:
+        raise ValueError(f"timestamp ASS/SSA inválido: {value!r}")
+    millis = int((frac + "000")[:3]) if len(frac) == 3 else int(frac.ljust(2, "0")) * 10
+    return ((int(hours) * 60 + int(minutes)) * 60 + int(seconds)) * 1000 + millis
+
+
+def _parse_ass(content: str, fmt: str) -> list[Cue]:
+    """Parse the [Events] section of an ASS/SSA file.
+
+    Only Dialogue lines become cues; Comment lines are production notes and
+    are skipped. Field order comes from the section's Format line, so files
+    from different editors (and old SSA layouts) parse the same way. Style
+    and Name/Actor are kept on the cue; override tags stay in the text lines
+    so a corrected copy does not lose positioning or karaoke timing.
+    """
+    section = ""
+    fields: list[str] | None = None
+    cues: list[Cue] = []
+    saw_events = False
+    for raw_line in content.split("\n"):
+        line = raw_line.strip()
+        if not line or line.startswith(";"):
+            continue
+        if line.startswith("[") and line.endswith("]"):
+            section = line[1:-1].strip().casefold()
+            saw_events = saw_events or section == "events"
+            continue
+        if section != "events":
+            continue
+        key, sep, rest = line.partition(":")
+        if not sep:
+            continue
+        key = key.strip().casefold()
+        rest = rest.strip()
+        if key == "format":
+            fields = [part.strip() for part in rest.split(",")]
+            lowered = [part.casefold() for part in fields]
+            for required in ("start", "end", "text"):
+                if required not in lowered:
+                    raise ValueError(
+                        f"Format de Events sem o campo {required.capitalize()}"
+                    )
+            continue
+        if key == "comment":
+            continue
+        if key != "dialogue":
+            continue
+        if fields is None:
+            raise ValueError("linha Dialogue antes do Format da seção [Events]")
+        values = rest.split(",", len(fields) - 1)
+        if len(values) != len(fields):
+            raise ValueError(
+                f"linha Dialogue com {len(values)} campos, esperado {len(fields)}: "
+                f"{line[:80]!r}"
+            )
+        record = {
+            name.casefold(): value.strip()
+            for name, value in zip(fields, values)
+        }
+        text = record["text"].replace("\\N", "\n").replace("\\n", "\n")
+        cues.append(
+            Cue(
+                index=len(cues) + 1,
+                start_ms=_parse_ass_timestamp(record["start"]),
+                end_ms=_parse_ass_timestamp(record["end"]),
+                lines=text.split("\n"),
+                style=record.get("style", ""),
+                speaker=record.get("name") or record.get("actor", ""),
+                ass_format=tuple(fields),
+                ass_fields=tuple(values),
+            )
+        )
+    if not saw_events:
+        raise ValueError("arquivo ASS/SSA sem seção [Events]")
+    if fields is None:
+        raise ValueError("seção [Events] sem linha Format")
+    return cues
 
 
 def _normalized_visible_text(cue: Cue) -> str:
@@ -337,7 +456,7 @@ def check_cues(cues: list[Cue], thresholds: Thresholds | None = None) -> list[Cu
             issues.append(Issue("many_lines", "warning",
                                 f"{line_count} linhas, acima do recomendado de {t.max_lines}"))
 
-        line_lengths = [len(TAG_RE.sub("", line).strip()) for line in cue.lines]
+        line_lengths = [len(_visible_line(line)) for line in cue.lines]
         longest = max(line_lengths, default=0)
         if longest > t.max_chars_per_line_error:
             issues.append(Issue("line_too_long", "error",
@@ -392,8 +511,116 @@ def check_cues(cues: list[Cue], thresholds: Thresholds | None = None) -> list[Cu
             issues=issues,
             identifier=cue.identifier,
             settings=cue.settings,
+            style=cue.style,
+            speaker=cue.speaker,
         ))
     return reports
+
+
+
+def compute_rhythm(items: list) -> dict:
+    """Reading rhythm per minute plus whole-file pace and longest silence.
+
+    ``items`` are Cue or CueReport objects. A cue counts in the minute where
+    it starts; speaking time is clipped to each minute window, so a cue
+    crossing a boundary contributes to both. The last minute window ends at
+    the last cue end instead of pretending a full minute of silence.
+    """
+    rows = []
+    for item in items:
+        text = item.visible_text if hasattr(item, "visible_text") else " ".join(
+            _visible_line(line) for line in item.lines
+        )
+        rows.append({
+            "index": item.index,
+            "start_ms": item.start_ms,
+            "end_ms": item.end_ms,
+            "char_count": item.char_count,
+            "word_count": len(text.split()),
+            "status": getattr(item, "status", "ok"),
+            "cps": item.cps,
+        })
+    if not rows:
+        return {
+            "duration_ms": 0, "speaking_ms": 0, "coverage_ratio": 0.0,
+            "cues_per_minute": 0.0, "chars_per_minute": 0.0,
+            "busiest_minute": None, "longest_silence": None, "minutes": [],
+        }
+    first_start = min(row["start_ms"] for row in rows)
+    last_end = max(row["end_ms"] for row in rows)
+    span_ms = max(0, last_end - first_start)
+    merged: list[list[int]] = []
+    for start, end in sorted((r["start_ms"], r["end_ms"]) for r in rows if r["end_ms"] > r["start_ms"]):
+        if merged and start <= merged[-1][1]:
+            merged[-1][1] = max(merged[-1][1], end)
+        else:
+            merged.append([start, end])
+    minute_count = int(last_end // 60_000) + 1
+    minutes = []
+    for minute in range(minute_count):
+        window_start = minute * 60_000
+        window_end = min(window_start + 60_000, max(last_end, window_start))
+        window_ms = max(0, window_end - window_start)
+        starting = [r for r in rows if window_start <= r["start_ms"] < window_start + 60_000]
+        speaking = sum(
+            max(0, min(end, window_start + 60_000) - max(start, window_start))
+            for start, end in merged
+        )
+        speaking = min(speaking, window_ms) if window_ms else speaking
+        chars = sum(r["char_count"] for r in starting)
+        cue_duration = sum(max(0, r["end_ms"] - r["start_ms"]) for r in starting)
+        minutes.append({
+            "minute": minute,
+            "start_ms": window_start,
+            "end_ms": window_end,
+            "cue_count": len(starting),
+            "char_count": chars,
+            "word_count": sum(r["word_count"] for r in starting),
+            "speaking_ms": speaking,
+            "silence_ms": max(0, window_ms - speaking),
+            "coverage_ratio": round(speaking / window_ms, 4) if window_ms else 0.0,
+            "avg_cps": round(chars / (cue_duration / 1000), 2) if cue_duration else None,
+            "max_cps": max((r["cps"] for r in starting if r["cps"] is not None), default=None),
+            "warning_count": sum(r["status"] == "warning" for r in starting),
+            "error_count": sum(r["status"] == "error" for r in starting),
+        })
+    speaking_total = sum(end - start for start, end in merged)
+    longest = None
+    ordered = sorted(rows, key=lambda r: (r["start_ms"], r["end_ms"]))
+    running_end = None
+    running_index = None
+    for row in ordered:
+        if running_end is not None and row["start_ms"] > running_end:
+            gap = row["start_ms"] - running_end
+            if longest is None or gap > longest["gap_ms"]:
+                longest = {
+                    "gap_ms": gap,
+                    "after_cue": running_index,
+                    "before_cue": row["index"],
+                    "start_ms": running_end,
+                    "end_ms": row["start_ms"],
+                }
+        if running_end is None or row["end_ms"] > running_end:
+            running_end = row["end_ms"]
+            running_index = row["index"]
+    busiest = max(minutes, key=lambda m: (m["char_count"], m["cue_count"], -m["minute"]))
+    span_minutes = span_ms / 60_000
+    return {
+        "duration_ms": span_ms,
+        "first_start_ms": first_start,
+        "last_end_ms": last_end,
+        "speaking_ms": speaking_total,
+        "coverage_ratio": round(speaking_total / span_ms, 4) if span_ms else 0.0,
+        "cues_per_minute": round(len(rows) / span_minutes, 2) if span_minutes else 0.0,
+        "chars_per_minute": round(sum(r["char_count"] for r in rows) / span_minutes, 2) if span_minutes else 0.0,
+        "busiest_minute": {
+            "minute": busiest["minute"],
+            "cue_count": busiest["cue_count"],
+            "char_count": busiest["char_count"],
+        },
+        "longest_silence": longest,
+        "minutes": minutes,
+    }
 
 
 def summarize(reports: list[CueReport]) -> dict:
@@ -430,6 +657,7 @@ def summarize(reports: list[CueReport]) -> dict:
         "counts": counts,
         "status": overall,
         "worst_cues": worst_cues,
+        "rhythm": compute_rhythm(reports),
     }
 
 
@@ -491,6 +719,13 @@ def build_batch_report(files: list[dict], thresholds: Thresholds | None = None,
                 "total_cues": summary["total_cues"],
                 "counts": summary["counts"],
                 "worst_cues": summary.get("worst_cues", []),
+                "rhythm": {
+                    key: summary.get("rhythm", {}).get(key)
+                    for key in (
+                        "duration_ms", "coverage_ratio", "cues_per_minute",
+                        "chars_per_minute", "busiest_minute", "longest_silence",
+                    )
+                },
             })
     return {
         "tool": "CaptionQC",
@@ -506,6 +741,284 @@ def build_batch_report(files: list[dict], thresholds: Thresholds | None = None,
             "file_summaries": file_summaries,
         },
         "files": files,
+    }
+
+
+def _cue_snapshot(cue: Cue) -> dict:
+    return {
+        "index": cue.index,
+        "start_ms": cue.start_ms,
+        "end_ms": cue.end_ms,
+        "duration_ms": cue.duration_ms,
+        "style": cue.style,
+        "speaker": cue.speaker,
+        "text": cue.visible_text,
+    }
+
+
+def _text_similarity(left: Cue, right: Cue) -> float:
+    a = _normalized_visible_text(left)
+    b = _normalized_visible_text(right)
+    if not a or not b:
+        return 0.0
+    return difflib.SequenceMatcher(None, a, b).ratio()
+
+
+def _align_cues(source: list[Cue], reference: list[Cue]) -> list[tuple[int, int]]:
+    """Sequence alignment of two cue lists from the same video.
+
+    Dynamic programming over cue order, banded around the diagonal so a
+    feature-length file stays fast. A pair scores well when start/end are
+    close, the cues overlap and the text resembles; skipping a cue costs a
+    fixed penalty, which is how a missing or extra cue shows up instead of
+    shifting every later pair. Text is only a bonus, so a translation still
+    aligns by timing and order.
+    """
+    n, m = len(source), len(reference)
+    if not n or not m:
+        return []
+    band = max(60, abs(n - m) + 30)
+    skip = -30.0
+    # A constant shift must not look like every cue is wrong: estimate it
+    # first from the most common start difference, then score residuals.
+    diffs = []
+    for i, a in enumerate(source):
+        for b in reference[max(0, i - band): i + band + 1]:
+            diff = a.start_ms - b.start_ms
+            if abs(diff) <= 30_000:
+                diffs.append(diff)
+    estimated_offset = 0
+    if diffs:
+        bins: dict[int, int] = {}
+        for diff in diffs:
+            key = round(diff / 100)
+            bins[key] = bins.get(key, 0) + 1
+        best_bin, best_count = max(bins.items(), key=lambda item: item[1])
+        if best_count >= 2:
+            near = [d for d in diffs if abs(d - best_bin * 100) <= 250]
+            estimated_offset = int(statistics.median(near))
+
+    def pair_score(i: int, j: int) -> float | None:
+        a, b = source[i], reference[j]
+        start_diff = abs((a.start_ms - b.start_ms) - estimated_offset)
+        end_diff = abs((a.end_ms - b.end_ms) - estimated_offset)
+        similarity = _text_similarity(a, b)
+        if start_diff > 5_000 and similarity < 0.8:
+            return None
+        overlap = max(0, min(a.end_ms, b.end_ms) - max(a.start_ms, b.start_ms))
+        shortest = max(1, min(a.duration_ms, b.duration_ms))
+        return (
+            60.0
+            - min(70.0, start_diff / 80.0)
+            - min(30.0, end_diff / 160.0)
+            + similarity * 45.0
+            + (overlap / shortest) * 20.0
+        )
+
+    neg = float("-inf")
+    # dp rows as dicts over the band; choice records the winning move.
+    prev: dict[int, float] = {0: 0.0}
+    choices: list[dict[int, str]] = []
+    for i in range(n + 1):
+        cur: dict[int, float] = {}
+        choice: dict[int, str] = {}
+        lo = max(0, i - band)
+        hi = min(m, i + band)
+        for j in range(lo, hi + 1):
+            if i == 0 and j == 0:
+                cur[j] = 0.0
+                continue
+            best, move = neg, ""
+            if j > 0 and (j - 1) in cur and cur[j - 1] + skip > best:
+                best, move = cur[j - 1] + skip, "skip_reference"
+            if i > 0 and j in prev and prev[j] + skip > best:
+                best, move = prev[j] + skip, "skip_source"
+            if i > 0 and j > 0 and (j - 1) in prev:
+                score = pair_score(i - 1, j - 1)
+                if score is not None and prev[j - 1] + score > best:
+                    best, move = prev[j - 1] + score, "pair"
+            if move:
+                cur[j] = best
+                choice[j] = move
+        choices.append(choice)
+        prev = cur
+    if m not in prev:
+        # Counts differ by more than the band: fall back to pairing by order.
+        return [(i, i) for i in range(min(n, m))]
+    pairs: list[tuple[int, int]] = []
+    i, j = n, m
+    while i > 0 or j > 0:
+        move = choices[i].get(j)
+        if move == "pair":
+            pairs.append((i - 1, j - 1))
+            i, j = i - 1, j - 1
+        elif move == "skip_source":
+            i -= 1
+        elif move == "skip_reference":
+            j -= 1
+        else:  # pragma: no cover - defensive; band edge
+            break
+    pairs.reverse()
+    return pairs
+
+
+def compare_captions(
+    source: list[Cue],
+    reference: list[Cue],
+    tolerance_ms: int = 250,
+    error_ms: int = 1000,
+) -> dict:
+    """Compare two subtitle files of the same video, cue by cue.
+
+    Offset is source minus reference: positive means the source cue appears
+    late. The summary separates a constant shift (median offset, fixable by
+    moving every cue) from drift (offset growing over time, typical of a
+    frame-rate mismatch), and lists cues that exist on only one side.
+    """
+    if tolerance_ms < 0 or error_ms < tolerance_ms:
+        raise ValueError(
+            "a tolerância de sincronia deve ser não negativa e não superar o erro"
+        )
+    aligned = _align_cues(source, reference)
+    matched_source = {i for i, _ in aligned}
+    matched_reference = {j for _, j in aligned}
+    pairs = []
+    counts = {"ok": 0, "warning": 0, "error": 0}
+    for i, j in aligned:
+        a, b = source[i], reference[j]
+        start_offset = a.start_ms - b.start_ms
+        end_offset = a.end_ms - b.end_ms
+        worst = max(abs(start_offset), abs(end_offset))
+        status = (
+            "ok" if worst <= tolerance_ms
+            else "warning" if worst <= error_ms
+            else "error"
+        )
+        counts[status] += 1
+        issues = []
+        if status != "ok":
+            direction = "atrasada" if start_offset > 0 else "adiantada"
+            issues.append({
+                "code": "sync_offset",
+                "severity": status,
+                "message": (
+                    f"começa {abs(start_offset)} ms {direction} em relação "
+                    f"à referência (fim: {end_offset:+d} ms)"
+                ),
+            })
+        if abs(a.duration_ms - b.duration_ms) > error_ms:
+            issues.append({
+                "code": "duration_mismatch",
+                "severity": "warning",
+                "message": (
+                    f"duração difere {abs(a.duration_ms - b.duration_ms)} ms "
+                    "da referência"
+                ),
+            })
+        pairs.append({
+            "source_index": a.index,
+            "reference_index": b.index,
+            "source_start_ms": a.start_ms,
+            "source_end_ms": a.end_ms,
+            "reference_start_ms": b.start_ms,
+            "reference_end_ms": b.end_ms,
+            "start_offset_ms": start_offset,
+            "end_offset_ms": end_offset,
+            "duration_diff_ms": a.duration_ms - b.duration_ms,
+            "text_similarity": round(_text_similarity(a, b), 3),
+            "status": status,
+            "issues": issues,
+            "source_text": a.visible_text,
+            "reference_text": b.visible_text,
+        })
+    only_source = [
+        _cue_snapshot(cue) for pos, cue in enumerate(source)
+        if pos not in matched_source
+    ]
+    only_reference = [
+        _cue_snapshot(cue) for pos, cue in enumerate(reference)
+        if pos not in matched_reference
+    ]
+    offsets = [pair["start_offset_ms"] for pair in pairs]
+    median_offset = int(statistics.median(offsets)) if offsets else 0
+    mean_offset = round(statistics.fmean(offsets), 1) if offsets else 0.0
+    abs_sorted = sorted(abs(value) for value in offsets)
+    p95 = (
+        abs_sorted[min(len(abs_sorted) - 1, math.ceil(0.95 * len(abs_sorted)) - 1)]
+        if abs_sorted else 0
+    )
+    drift_ms_per_minute = 0.0
+    if len(pairs) >= 2:
+        xs = [pair["reference_start_ms"] / 60_000 for pair in pairs]
+        ys = [float(pair["start_offset_ms"]) for pair in pairs]
+        mean_x, mean_y = statistics.fmean(xs), statistics.fmean(ys)
+        denominator = sum((x - mean_x) ** 2 for x in xs)
+        if denominator > 0:
+            drift_ms_per_minute = round(
+                sum((x - mean_x) * (y - mean_y) for x, y in zip(xs, ys))
+                / denominator,
+                1,
+            )
+    if counts["error"] or only_source or only_reference:
+        status = "error"
+    elif counts["warning"]:
+        status = "warning"
+    else:
+        status = "ok"
+    return {
+        "summary": {
+            "status": status,
+            "source_cues": len(source),
+            "reference_cues": len(reference),
+            "matched_pairs": len(pairs),
+            "counts": counts,
+            "only_in_source": len(only_source),
+            "only_in_reference": len(only_reference),
+            "tolerance_ms": tolerance_ms,
+            "error_ms": error_ms,
+            "median_start_offset_ms": median_offset,
+            "mean_start_offset_ms": mean_offset,
+            "p95_abs_start_offset_ms": p95,
+            "max_abs_start_offset_ms": max(abs_sorted, default=0),
+            "drift_ms_per_minute": drift_ms_per_minute,
+            "suggested_shift_ms": -median_offset if pairs else 0,
+            "systematic_shift": bool(pairs) and abs(median_offset) > tolerance_ms,
+        },
+        "pairs": pairs,
+        "only_in_source": only_source,
+        "only_in_reference": only_reference,
+    }
+
+
+def build_compare_report(
+    source: str,
+    source_format: str,
+    source_cues: list[Cue],
+    reference: str,
+    reference_format: str,
+    reference_cues: list[Cue],
+    tolerance_ms: int = 250,
+    error_ms: int = 1000,
+) -> dict:
+    comparison = compare_captions(
+        source_cues, reference_cues, tolerance_ms, error_ms
+    )
+    return {
+        "tool": "CaptionQC",
+        "version": __version__,
+        "mode": "compare",
+        "source": source,
+        "format": source_format,
+        "reference": reference,
+        "reference_format": reference_format,
+        "summary": comparison["summary"],
+        "pairs": comparison["pairs"],
+        "only_in_source": comparison["only_in_source"],
+        "only_in_reference": comparison["only_in_reference"],
+        "rhythm": {
+            "source": compute_rhythm(source_cues),
+            "reference": compute_rhythm(reference_cues),
+        },
     }
 
 
@@ -532,11 +1045,16 @@ _RULE_DESCRIPTIONS = {
     "repeated_cue": "Legenda repete consecutivamente o texto anterior.",
     "all_caps_text": "Texto quase todo em maiúsculas.",
     "unreadable_file": "Arquivo de legenda ilegível ou malformado.",
+    "sync_offset": "Legenda dessincronizada em relação à referência.",
+    "duration_mismatch": "Duração muito diferente da legenda de referência.",
+    "unmatched_cue": "Legenda sem correspondente no outro arquivo.",
 }
 
 
 def render_sarif(report: dict) -> str:
     """Render findings as SARIF 2.1.0 for code-scanning tools and CI."""
+    if report.get("mode") == "compare":
+        return _render_compare_sarif(report)
     files = report.get("files") or [report]
     codes: list[str] = []
     results = []
@@ -597,6 +1115,8 @@ def render_sarif(report: dict) -> str:
                         "durationMs": cue["duration_ms"],
                         "cps": cue["cps"],
                         "identifier": cue.get("identifier"),
+                        "style": cue.get("style", ""),
+                        "speaker": cue.get("speaker", ""),
                     },
                 })
     rules = [
@@ -633,15 +1153,163 @@ def render_sarif(report: dict) -> str:
     }
     return json.dumps(sarif, ensure_ascii=False, indent=2) + "\n"
 
+
+def _render_compare_sarif(report: dict) -> str:
+    codes: list[str] = []
+    results = []
+
+    def add(code, level, message, cue_index, text, properties):
+        if code not in codes:
+            codes.append(code)
+        fingerprint = hashlib.sha256(
+            f"{report['source']}\0{report['reference']}\0{cue_index}\0{code}".encode()
+        ).hexdigest()
+        results.append({
+            "ruleId": code,
+            "level": level,
+            "message": {"text": message},
+            "locations": [{
+                "physicalLocation": {
+                    "artifactLocation": {"uri": report["source"]},
+                    "region": {"snippet": {"text": text}},
+                },
+            }],
+            "partialFingerprints": {"captionqc/v1": fingerprint},
+            "properties": properties,
+        })
+
+    for pair in report["pairs"]:
+        for issue in pair["issues"]:
+            add(
+                issue["code"], issue["severity"],
+                f"Legenda {pair['source_index']}: {issue['message']}",
+                pair["source_index"], pair["source_text"],
+                {
+                    "referenceCue": pair["reference_index"],
+                    "startOffsetMs": pair["start_offset_ms"],
+                    "endOffsetMs": pair["end_offset_ms"],
+                    "textSimilarity": pair["text_similarity"],
+                },
+            )
+    for side, key in (("origem", "only_in_source"), ("referência", "only_in_reference")):
+        for cue in report[key]:
+            add(
+                "unmatched_cue", "error",
+                f"Legenda {cue['index']} só existe na {side}: {cue['text']}",
+                f"{key}-{cue['index']}", cue["text"],
+                {"side": side, "startMs": cue["start_ms"], "endMs": cue["end_ms"]},
+            )
+    rules = [
+        {
+            "id": code,
+            "name": "".join(part.title() for part in code.split("_")),
+            "shortDescription": {"text": _RULE_DESCRIPTIONS.get(code, code)},
+            "fullDescription": {"text": _RULE_DESCRIPTIONS.get(code, code)},
+        }
+        for code in codes
+    ]
+    sarif = {
+        "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
+        "version": "2.1.0",
+        "runs": [{
+            "tool": {"driver": {
+                "name": "CaptionQC",
+                "version": __version__,
+                "informationUri": "https://github.com/MuriloRip/captionqc",
+                "rules": rules,
+            }},
+            "results": results,
+            "properties": {"mode": "compare", "summary": report["summary"]},
+        }],
+    }
+    return json.dumps(sarif, ensure_ascii=False, indent=2) + "\n"
+
+
+def _render_compare_csv(report: dict) -> str:
+    output = io.StringIO(newline="")
+    writer = csv.writer(output)
+    writer.writerow([
+        "source", "reference", "source_cue", "reference_cue",
+        "source_start_ms", "source_end_ms", "reference_start_ms",
+        "reference_end_ms", "start_offset_ms", "end_offset_ms",
+        "duration_diff_ms", "text_similarity", "status", "issue_codes",
+        "issues", "source_text", "reference_text",
+    ])
+    for pair in report["pairs"]:
+        writer.writerow([
+            report["source"], report["reference"], pair["source_index"],
+            pair["reference_index"], pair["source_start_ms"],
+            pair["source_end_ms"], pair["reference_start_ms"],
+            pair["reference_end_ms"], pair["start_offset_ms"],
+            pair["end_offset_ms"], pair["duration_diff_ms"],
+            pair["text_similarity"], pair["status"],
+            ";".join(i["code"] for i in pair["issues"]),
+            " | ".join(i["message"] for i in pair["issues"]),
+            pair["source_text"], pair["reference_text"],
+        ])
+    for cue in report["only_in_source"]:
+        writer.writerow([
+            report["source"], report["reference"], cue["index"], "",
+            cue["start_ms"], cue["end_ms"], "", "", "", "", "", "",
+            "only_in_source", "unmatched_cue",
+            "legenda sem correspondente na referência", cue["text"], "",
+        ])
+    for cue in report["only_in_reference"]:
+        writer.writerow([
+            report["source"], report["reference"], "", cue["index"],
+            "", "", cue["start_ms"], cue["end_ms"], "", "", "", "",
+            "only_in_reference", "unmatched_cue",
+            "legenda sem correspondente na origem", "", cue["text"],
+        ])
+    return output.getvalue()
+
+
+def render_rhythm_csv(report: dict) -> str:
+    """One row per minute, for a single file, a batch or a comparison."""
+    output = io.StringIO(newline="")
+    writer = csv.writer(output)
+    writer.writerow([
+        "source", "minute", "start_ms", "end_ms", "cue_count", "char_count",
+        "word_count", "speaking_ms", "silence_ms", "coverage_ratio",
+        "avg_cps", "max_cps", "warning_count", "error_count",
+    ])
+    if report.get("mode") == "compare":
+        series = [
+            (report["source"], report["rhythm"]["source"]),
+            (report["reference"], report["rhythm"]["reference"]),
+        ]
+    elif report.get("files"):
+        series = [
+            (item["source"], item["summary"]["rhythm"])
+            for item in report["files"] if not item.get("error")
+        ]
+    else:
+        series = [(report["source"], report["summary"]["rhythm"])]
+    for source, rhythm in series:
+        for minute in rhythm["minutes"]:
+            writer.writerow([
+                source, minute["minute"], minute["start_ms"], minute["end_ms"],
+                minute["cue_count"], minute["char_count"], minute["word_count"],
+                minute["speaking_ms"], minute["silence_ms"],
+                minute["coverage_ratio"],
+                "" if minute["avg_cps"] is None else minute["avg_cps"],
+                "" if minute["max_cps"] is None else minute["max_cps"],
+                minute["warning_count"], minute["error_count"],
+            ])
+    return output.getvalue()
+
+
 def render_csv(report: dict) -> str:
     """One row per cue; batch reports add one row per unreadable file."""
+    if report.get("mode") == "compare":
+        return _render_compare_csv(report)
     output = io.StringIO(newline="")
     writer = csv.writer(output)
     writer.writerow([
         "source", "format", "cue", "identifier", "settings", "start_ms",
         "end_ms", "duration_ms", "gap_to_next_ms", "line_count",
         "max_chars_per_line", "char_count", "cps", "status", "issue_codes",
-        "issues", "text", "file_error",
+        "issues", "text", "file_error", "style", "speaker",
     ])
     files = report.get("files") or [report]
     for item in files:
@@ -649,7 +1317,7 @@ def render_csv(report: dict) -> str:
             writer.writerow([
                 item.get("source", ""), item.get("format", ""), "", "", "",
                 "", "", "", "", "", "", "", "", "unreadable", "", "", "",
-                item["error"],
+                item["error"], "", "",
             ])
             continue
         for cue in item["cues"]:
@@ -672,11 +1340,141 @@ def render_csv(report: dict) -> str:
                 " | ".join(i["message"] for i in cue["issues"]),
                 " / ".join(cue["lines"]),
                 "",
+                cue.get("style", ""),
+                cue.get("speaker", ""),
             ])
     return output.getvalue()
 
 
+
+def _rhythm_html(rhythm: dict) -> str:
+    if not rhythm or not rhythm.get("minutes"):
+        return ""
+    busiest = rhythm.get("busiest_minute") or {}
+    silence = rhythm.get("longest_silence")
+    silence_text = (
+        f"maior silêncio de {silence['gap_ms']} ms entre as legendas "
+        f"{silence['after_cue']} e {silence['before_cue']}"
+        if silence else "sem silêncio entre legendas"
+    )
+    max_chars = max((m["char_count"] for m in rhythm["minutes"]), default=0) or 1
+    rows = []
+    for minute in rhythm["minutes"]:
+        width = round(100 * minute["char_count"] / max_chars)
+        avg = f"{minute['avg_cps']:.1f}" if minute["avg_cps"] is not None else "—"
+        rows.append(
+            "<tr>"
+            f"<td>{minute['minute']}</td><td>{minute['cue_count']}</td>"
+            f"<td>{minute['char_count']}</td><td>{minute['word_count']}</td>"
+            f"<td>{minute['speaking_ms']} ms</td><td>{minute['silence_ms']} ms</td>"
+            f"<td>{minute['coverage_ratio'] * 100:.0f}%</td><td>{avg}</td>"
+            f"<td><div class=\"bar\" style=\"width:{width}%\"></div></td></tr>"
+        )
+    return (
+        "<h2>Ritmo por minuto</h2>"
+        f"<p>{rhythm['cues_per_minute']:.1f} legendas/min · "
+        f"{rhythm['chars_per_minute']:.0f} caracteres/min · "
+        f"fala em {rhythm['coverage_ratio'] * 100:.0f}% do trecho · "
+        f"minuto mais cheio: {busiest.get('minute', '—')} "
+        f"({busiest.get('char_count', 0)} caracteres) · {silence_text}.</p>"
+        "<table><thead><tr><th>Minuto</th><th>Legendas</th><th>Caracteres</th>"
+        "<th>Palavras</th><th>Fala</th><th>Silêncio</th><th>Cobertura</th>"
+        "<th>CPS médio</th><th>Volume</th></tr></thead><tbody>"
+        + chr(10).join(rows)
+        + "</tbody></table>"
+    )
+
+
+def _render_compare_html(report: dict) -> str:
+    summary = report["summary"]
+    rows = []
+    for pair in report["pairs"]:
+        issues = "<br>".join(
+            f"[{html.escape(i['severity'])}] {html.escape(i['message'])}"
+            for i in pair["issues"]
+        ) or "—"
+        rows.append(
+            "<tr>"
+            f"<td>{pair['source_index']} ↔ {pair['reference_index']}</td>"
+            f"<td>{format_timestamp(pair['source_start_ms'], 'vtt')}</td>"
+            f"<td>{format_timestamp(pair['reference_start_ms'], 'vtt')}</td>"
+            f"<td>{pair['start_offset_ms']:+d} ms</td>"
+            f"<td>{pair['end_offset_ms']:+d} ms</td>"
+            f"<td>{pair['text_similarity']:.2f}</td>"
+            f"<td class=\"status-{pair['status']}\">{pair['status']}</td>"
+            f"<td>{html.escape(pair['source_text'])}</td>"
+            f"<td>{html.escape(pair['reference_text'])}</td>"
+            f"<td>{issues}</td></tr>"
+        )
+    unmatched = []
+    for side, key in (("só na origem", "only_in_source"),
+                      ("só na referência", "only_in_reference")):
+        for cue in report[key]:
+            unmatched.append(
+                f"<li>#{cue['index']} ({side}, "
+                f"{format_timestamp(cue['start_ms'], 'vtt')}): "
+                f"{html.escape(cue['text'])}</li>"
+            )
+    unmatched_html = (
+        "<h2>Sem correspondente</h2><ul>" + chr(10).join(unmatched) + "</ul>"
+        if unmatched else ""
+    )
+    shift_note = (
+        f"Deslocamento sistemático de {summary['median_start_offset_ms']:+d} ms: "
+        f"mover todas as legendas em {summary['suggested_shift_ms']:+d} ms "
+        "alinha a origem com a referência."
+        if summary["systematic_shift"] else
+        "Sem deslocamento sistemático acima da tolerância."
+    )
+    return f"""<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>CaptionQC — comparação de sincronia</title>
+<style>
+body {{ font-family: system-ui, sans-serif; margin: 2rem; color: #1a1a1a; }}
+table {{ border-collapse: collapse; width: 100%; font-size: 0.9rem; margin-bottom: 2rem; }}
+th, td {{ border: 1px solid #ccc; padding: 0.4rem 0.6rem; text-align: left; vertical-align: top; }}
+th {{ background: #f0f0f0; }}
+.status-ok {{ color: #137333; font-weight: 600; }}
+.status-warning {{ color: #b06000; font-weight: 600; }}
+.status-error {{ color: #b3261e; font-weight: 600; }}
+.bar {{ background: #2563eb; height: 0.8rem; min-width: 2px; }}
+</style>
+</head>
+<body>
+<h1>CaptionQC — comparação de sincronia</h1>
+<p>Origem: <strong>{html.escape(report['source'])}</strong> ({html.escape(report['format'])}) ·
+Referência: <strong>{html.escape(report['reference'])}</strong> ({html.escape(report['reference_format'])}) ·
+Pares: {summary['matched_pairs']} ·
+ok: {summary['counts']['ok']} · alertas: {summary['counts']['warning']} ·
+erros: {summary['counts']['error']} ·
+só na origem: {summary['only_in_source']} ·
+só na referência: {summary['only_in_reference']}</p>
+<p>Deslocamento mediano do início: {summary['median_start_offset_ms']:+d} ms ·
+p95 do deslocamento absoluto: {summary['p95_abs_start_offset_ms']} ms ·
+deriva: {summary['drift_ms_per_minute']:+.1f} ms/min. {shift_note}</p>
+<table>
+<thead><tr><th>Par</th><th>Início origem</th><th>Início referência</th>
+<th>Desloc. início</th><th>Desloc. fim</th><th>Texto parecido</th><th>Status</th>
+<th>Texto origem</th><th>Texto referência</th><th>Problemas</th></tr></thead>
+<tbody>
+{chr(10).join(rows)}
+</tbody>
+</table>
+{unmatched_html}
+<h2>Ritmo da origem</h2>
+{_rhythm_html(report['rhythm']['source'])}
+<h2>Ritmo da referência</h2>
+{_rhythm_html(report['rhythm']['reference'])}
+</body>
+</html>
+"""
+
+
 def render_html(report: dict) -> str:
+    if report.get("mode") == "compare":
+        return _render_compare_html(report)
     if "files" in report:
         return _render_batch_html(report)
     summary = report["summary"]
@@ -687,6 +1485,11 @@ def render_html(report: dict) -> str:
             for i in cue["issues"]
         ) or "—"
         text = "<br>".join(html.escape(line) for line in cue["lines"]) or "—"
+        meta = " · ".join(
+            part for part in (cue.get("style", ""), cue.get("speaker", "")) if part
+        )
+        if meta:
+            text = f"<small>{html.escape(meta)}</small><br>{text}"
         cps = f"{cue['cps']:.1f}" if cue["cps"] is not None else "—"
         gap = cue["gap_to_next_ms"] if cue["gap_to_next_ms"] is not None else "—"
         rows.append(
@@ -711,6 +1514,7 @@ th {{ background: #f0f0f0; }}
 .status-ok {{ color: #137333; font-weight: 600; }}
 .status-warning {{ color: #b06000; font-weight: 600; }}
 .status-error {{ color: #b3261e; font-weight: 600; }}
+.bar {{ background: #2563eb; height: 0.8rem; min-width: 2px; }}
 </style>
 </head>
 <body>
@@ -721,6 +1525,7 @@ Legendas: {summary['total_cues']} ·
 <span class="status-warning">alertas: {summary['counts']['warning']}</span> ·
 <span class="status-error">erros: {summary['counts']['error']}</span> ·
 Resultado geral: <span class="status-{summary['status']}">{summary['status']}</span></p>
+{_rhythm_html(summary.get('rhythm', {}))}
 <table>
 <thead><tr><th>#</th><th>Tempo</th><th>Duração</th><th>Intervalo p/ próxima (ms)</th>
 <th>Caracteres/s</th><th>Linhas</th><th>Maior linha</th><th>Status</th><th>Texto</th><th>Problemas</th></tr></thead>
@@ -795,6 +1600,7 @@ th {{ background: #f0f0f0; }}
 .status-ok {{ color: #137333; font-weight: 600; }}
 .status-warning {{ color: #b06000; font-weight: 600; }}
 .status-error, .status-unreadable {{ color: #b3261e; font-weight: 600; }}
+.bar {{ background: #2563eb; height: 0.8rem; min-width: 2px; }}
 </style>
 </head>
 <body>
@@ -913,9 +1719,11 @@ def _split_candidate(cue: Cue, thresholds: Thresholds) -> tuple[Cue, Cue] | None
     second_identifier = f"{cue.identifier}-2" if cue.identifier else None
     return (
         Cue(cue.index, cue.start_ms, split_end, left_lines,
-            cue.identifier, cue.settings),
+            cue.identifier, cue.settings, cue.style, cue.speaker,
+            cue.ass_format, cue.ass_fields),
         Cue(cue.index, second_start, cue.end_ms, right_lines,
-            second_identifier, cue.settings),
+            second_identifier, cue.settings, cue.style, cue.speaker,
+            cue.ass_format, cue.ass_fields),
     )
 
 def apply_safe_fixes(
@@ -938,7 +1746,12 @@ def apply_safe_fixes(
     """
     t = thresholds or Thresholds()
     notes: list[str] = []
-    fixed = [Cue(c.index, c.start_ms, c.end_ms, normalize_spacing(c.lines), c.identifier, c.settings) for c in cues]
+    fixed = [
+        Cue(c.index, c.start_ms, c.end_ms, normalize_spacing(c.lines),
+            c.identifier, c.settings, c.style, c.speaker,
+            c.ass_format, c.ass_fields)
+        for c in cues
+    ]
     if any(f.lines != c.lines for f, c in zip(fixed, cues)):
         notes.append("espaçamento normalizado")
     ordered = sorted(fixed, key=lambda c: (c.start_ms, c.end_ms))
@@ -982,7 +1795,88 @@ def apply_safe_fixes(
     return ordered, notes
 
 
+_ASS_DEFAULT_FORMAT = (
+    "Layer", "Start", "End", "Style", "Name",
+    "MarginL", "MarginR", "MarginV", "Effect", "Text",
+)
+_SSA_DEFAULT_FORMAT = (
+    "Marked", "Start", "End", "Style", "Name",
+    "MarginL", "MarginR", "MarginV", "Effect", "Text",
+)
+
+
+def _render_ass(cues: list[Cue], fmt: str) -> str:
+    fields = next(
+        (cue.ass_format for cue in cues if cue.ass_format),
+        _SSA_DEFAULT_FORMAT if fmt == "ssa" else _ASS_DEFAULT_FORMAT,
+    )
+    styles = sorted({cue.style for cue in cues if cue.style} | {"Default"})
+    if fmt == "ssa":
+        header = [
+            "[Script Info]",
+            "Title: CaptionQC",
+            "ScriptType: v4.00",
+            "",
+            "[V4 Styles]",
+            "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, "
+            "TertiaryColour, BackColour, Bold, Italic, BorderStyle, Outline, "
+            "Shadow, Alignment, MarginL, MarginR, MarginV, AlphaLevel, Encoding",
+        ]
+        header += [
+            f"Style: {name},Arial,20,16777215,65535,16777215,0,0,0,1,2,0,2,10,10,10,0,1"
+            for name in styles
+        ]
+    else:
+        header = [
+            "[Script Info]",
+            "Title: CaptionQC",
+            "ScriptType: v4.00+",
+            "PlayResX: 640",
+            "PlayResY: 360",
+            "",
+            "[V4+ Styles]",
+            "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, "
+            "OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, "
+            "ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, "
+            "Alignment, MarginL, MarginR, MarginV, Encoding",
+        ]
+        header += [
+            f"Style: {name},Arial,20,&H00FFFFFF,&H0000FFFF,&H00000000,"
+            "&H64000000,0,0,0,0,100,100,0,0,1,2,0,2,10,10,10,1"
+            for name in styles
+        ]
+    lines = [*header, "", "[Events]", f"Format: {', '.join(fields)}"]
+    for cue in cues:
+        original = {
+            name.casefold(): value
+            for name, value in zip(cue.ass_format, cue.ass_fields)
+        }
+        values = []
+        for name in fields:
+            key = name.casefold()
+            if key == "start":
+                values.append(format_timestamp(cue.start_ms, fmt))
+            elif key == "end":
+                values.append(format_timestamp(cue.end_ms, fmt))
+            elif key == "text":
+                values.append("\\N".join(cue.lines))
+            elif key == "style":
+                values.append(cue.style or "Default")
+            elif key in ("name", "actor"):
+                values.append(cue.speaker)
+            elif key in original:
+                values.append(original[key].strip())
+            elif key in ("layer", "marked", "marginl", "marginr", "marginv"):
+                values.append("0")
+            else:
+                values.append("")
+        lines.append("Dialogue: " + ",".join(values))
+    return "\n".join(lines) + "\n"
+
+
 def render_captions(cues: list[Cue], fmt: str) -> str:
+    if fmt in ("ass", "ssa"):
+        return _render_ass(cues, fmt)
     blocks = []
     if fmt == "vtt":
         blocks.append("WEBVTT")

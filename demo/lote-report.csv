@@ -1,5 +1,5 @@
-source,format,cue,identifier,settings,start_ms,end_ms,duration_ms,gap_to_next_ms,line_count,max_chars_per_line,char_count,cps,status,issue_codes,issues,text,file_error
-aula-01.srt,srt,1,,,1000,3500,2500,500,1,26,26,10.4,ok,,,Bem-vindo à primeira aula.,
-aula-01.srt,srt,2,,,4000,5000,1000,,1,51,51,51.0,error,duration_short;cps_too_high;line_too_long,"duração de 1000 ms, abaixo do recomendado de 1200 ms | 51.0 caracteres/s, acima do limite de 21 | linha com 51 caracteres, acima do limite de 42",Frase longa demais para um segundo só de tela aqui.,
-aula-02.vtt,vtt,1,abertura,align:center position:50%,1000,3500,2500,500,1,25,25,10.0,ok,,,Bem-vindo à segunda aula.,
-aula-02.vtt,vtt,2,,line:90%,4000,6500,2500,,2,25,46,18.4,warning,cps_high,"18.4 caracteres/s, acima do recomendado de 17","Nesta aula, vamos começar / com calma e clareza.",
+source,format,cue,identifier,settings,start_ms,end_ms,duration_ms,gap_to_next_ms,line_count,max_chars_per_line,char_count,cps,status,issue_codes,issues,text,file_error,style,speaker
+aula-01.srt,srt,1,,,1000,3500,2500,500,1,26,26,10.4,ok,,,Bem-vindo à primeira aula.,,,
+aula-01.srt,srt,2,,,4000,5000,1000,,1,51,51,51.0,error,duration_short;cps_too_high;line_too_long,"duração de 1000 ms, abaixo do recomendado de 1200 ms | 51.0 caracteres/s, acima do limite de 21 | linha com 51 caracteres, acima do limite de 42",Frase longa demais para um segundo só de tela aqui.,,,
+aula-02.vtt,vtt,1,abertura,align:center position:50%,1000,3500,2500,500,1,25,25,10.0,ok,,,Bem-vindo à segunda aula.,,,
+aula-02.vtt,vtt,2,,line:90%,4000,6500,2500,,2,25,46,18.4,warning,cps_high,"18.4 caracteres/s, acima do recomendado de 17","Nesta aula, vamos começar / com calma e clareza.",,,
