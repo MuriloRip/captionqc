@@ -6,7 +6,7 @@
       "tool": {
         "driver": {
           "name": "CaptionQC",
-          "version": "4.0.0",
+          "version": "6.0.0",
           "informationUri": "https://github.com/MuriloRip/captionqc",
           "rules": [
             {
@@ -66,6 +66,7 @@
                   "uri": "aula-01.srt"
                 },
                 "region": {
+                  "startLine": 6,
                   "snippet": {
                     "text": "Frase longa demais para um segundo só de tela aqui."
                   }
@@ -100,6 +101,7 @@
                   "uri": "aula-01.srt"
                 },
                 "region": {
+                  "startLine": 6,
                   "snippet": {
                     "text": "Frase longa demais para um segundo só de tela aqui."
                   }
@@ -134,6 +136,7 @@
                   "uri": "aula-01.srt"
                 },
                 "region": {
+                  "startLine": 6,
                   "snippet": {
                     "text": "Frase longa demais para um segundo só de tela aqui."
                   }
@@ -168,6 +171,7 @@
                   "uri": "aula-02.vtt"
                 },
                 "region": {
+                  "startLine": 7,
                   "snippet": {
                     "text": "Nesta aula, vamos começar / com calma e clareza."
                   }

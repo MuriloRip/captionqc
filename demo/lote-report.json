@@ -1,6 +1,6 @@
 {
   "tool": "CaptionQC",
-  "version": "4.0.0",
+  "version": "6.0.0",
   "profile": "curso",
   "thresholds": {
     "max_cps_warning": 17.0,
@@ -12,7 +12,11 @@
     "max_lines_error": 3,
     "max_chars_per_line": 37,
     "max_chars_per_line_error": 42,
-    "min_gap_ms": 100
+    "min_gap_ms": 100,
+    "max_chars_per_minute_warning": null,
+    "max_chars_per_minute_error": null,
+    "max_cues_per_minute_warning": null,
+    "max_cues_per_minute_error": null
   },
   "summary": {
     "files": 2,
@@ -121,7 +125,7 @@
   "files": [
     {
       "tool": "CaptionQC",
-      "version": "4.0.0",
+      "version": "6.0.0",
       "profile": "curso",
       "source": "aula-01.srt",
       "format": "srt",
@@ -135,7 +139,11 @@
         "max_lines_error": 3,
         "max_chars_per_line": 37,
         "max_chars_per_line_error": 42,
-        "min_gap_ms": 100
+        "min_gap_ms": 100,
+        "max_chars_per_minute_warning": null,
+        "max_chars_per_minute_error": null,
+        "max_cues_per_minute_warning": null,
+        "max_cues_per_minute_error": null
       },
       "summary": {
         "total_cues": 2,
@@ -194,9 +202,12 @@
               "avg_cps": 22.0,
               "max_cps": 51.0,
               "warning_count": 0,
-              "error_count": 1
+              "error_count": 1,
+              "chars_per_minute": 77.0,
+              "cues_per_minute": 2.0
             }
-          ]
+          ],
+          "alerts": []
         }
       },
       "cues": [
@@ -218,7 +229,8 @@
           "identifier": null,
           "settings": "",
           "style": "",
-          "speaker": ""
+          "speaker": "",
+          "source_line": 2
         },
         {
           "index": 2,
@@ -254,13 +266,14 @@
           "identifier": null,
           "settings": "",
           "style": "",
-          "speaker": ""
+          "speaker": "",
+          "source_line": 6
         }
       ]
     },
     {
       "tool": "CaptionQC",
-      "version": "4.0.0",
+      "version": "6.0.0",
       "profile": "curso",
       "source": "aula-02.vtt",
       "format": "vtt",
@@ -274,7 +287,11 @@
         "max_lines_error": 3,
         "max_chars_per_line": 37,
         "max_chars_per_line_error": 42,
-        "min_gap_ms": 100
+        "min_gap_ms": 100,
+        "max_chars_per_minute_warning": null,
+        "max_chars_per_minute_error": null,
+        "max_cues_per_minute_warning": null,
+        "max_cues_per_minute_error": null
       },
       "summary": {
         "total_cues": 2,
@@ -331,9 +348,12 @@
               "avg_cps": 14.2,
               "max_cps": 18.4,
               "warning_count": 1,
-              "error_count": 0
+              "error_count": 0,
+              "chars_per_minute": 71.0,
+              "cues_per_minute": 2.0
             }
-          ]
+          ],
+          "alerts": []
         }
       },
       "cues": [
@@ -355,7 +375,8 @@
           "identifier": "abertura",
           "settings": "align:center position:50%",
           "style": "",
-          "speaker": ""
+          "speaker": "",
+          "source_line": 4
         },
         {
           "index": 2,
@@ -382,7 +403,8 @@
           "identifier": null,
           "settings": "line:90%",
           "style": "",
-          "speaker": ""
+          "speaker": "",
+          "source_line": 7
         }
       ]
     }

@@ -55,13 +55,13 @@ jobs:
         shell: bash
         run: |
           set +e
-          captionqc examples/v3.srt --sarif /tmp/v3.sarif --fix /tmp/v3.fixed.srt --split-long
+          captionqc examples/longa.srt --sarif /tmp/split-long.sarif --fix /tmp/longa.fixed.srt --split-long
           code=$?
           set -e
           test "$code" -eq 1
-          python -c "import json; data=json.load(open('/tmp/v3.sarif')); assert data['version'] == '2.1.0'; assert data['runs'][0]['results']"
-          grep -q "Depois mostramos" /tmp/v3.fixed.srt
-          test "$(grep -c -- '-->' /tmp/v3.fixed.srt)" -eq 4
+          python -c "import json; data=json.load(open('/tmp/split-long.sarif')); assert data['version'] == '2.1.0'; assert data['runs'][0]['results']"
+          grep -q "Depois mostramos" /tmp/longa.fixed.srt
+          test "$(grep -c -- '-->' /tmp/longa.fixed.srt)" -eq 4
       - name: Run ASS demo with rhythm CSV
         shell: bash
         run: |

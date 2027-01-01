@@ -180,7 +180,7 @@ A pasta `examples/` traz material para testar sem procurar legenda:
 - `examples/demo.vtt`: exemplo limpo.
 - `examples/lote/`: dois arquivos para auditoria em lote, um deles VTT com
   identificador e posicionamento.
-- `examples/v3.srt`: maiúsculas, repetição consecutiva e uma legenda longa
+- `examples/longa.srt`: maiúsculas, repetição consecutiva e uma legenda longa
   que pode ser dividida com `--split-long`.
 - `examples/demo.ass`: ASS com estilo, falante, placa posicionada, nota de
   produção e uma fala rápida demais, espalhado por três minutos.
@@ -199,15 +199,15 @@ A pasta `examples/` traz material para testar sem procurar legenda:
 captionqc examples/demo.srt --json demo/report.json --html demo/report.html --csv demo/report.csv --fix demo/demo.fixed.srt
 captionqc examples/demo.vtt
 captionqc examples/lote --profile curso --json demo/lote-report.json --html demo/lote-report.html --csv demo/lote-report.csv --sarif demo/lote-report.sarif
-captionqc examples/v3.srt --sarif demo/v3-report.sarif --fix demo/v3.fixed.srt --split-long
-captionqc examples/demo.ass --json demo/v4-ass-report.json --html demo/v4-ass-report.html --rhythm-csv demo/v4-rhythm.csv --fix demo/demo.fixed.ass
-captionqc examples/dessincronizada.srt --compare examples/referencia.srt --json demo/v4-compare.json --html demo/v4-compare.html --csv demo/v4-compare.csv --sarif demo/v4-compare.sarif --fix demo/dessincronizada.fixed.srt
+captionqc examples/longa.srt --sarif demo/split-long-report.sarif --fix demo/longa.fixed.srt --split-long
+captionqc examples/demo.ass --json demo/ass-report.json --html demo/ass-report.html --rhythm-csv demo/rhythm.csv --fix demo/demo.fixed.ass
+captionqc examples/dessincronizada.srt --compare examples/referencia.srt --json demo/compare.json --html demo/compare.html --csv demo/compare.csv --sarif demo/compare.sarif --fix demo/dessincronizada.fixed.srt
 captionqc examples/dessincronizada.srt --compare examples/referencia.srt --fix demo/dessincronizada.drift-fixed.srt --fix-drift
-captionqc examples/demo.ttml --json demo/v5-ttml-report.json --fix demo/demo.fixed.ttml
-captionqc examples/demo.sbv --json demo/v5-sbv-report.json --fix demo/demo.fixed.sbv
-captionqc examples/comparacao/origem --compare-dir examples/comparacao/referencia --json demo/v5-compare-batch.json --html demo/v5-compare-batch.html --csv demo/v5-compare-batch.csv --sarif demo/v5-compare-batch.sarif
+captionqc examples/demo.ttml --json demo/ttml-report.json --fix demo/demo.fixed.ttml
+captionqc examples/demo.sbv --json demo/sbv-report.json --fix demo/demo.fixed.sbv
+captionqc examples/comparacao/origem --compare-dir examples/comparacao/referencia --json demo/compare-batch.json --html demo/compare-batch.html --csv demo/compare-batch.csv --sarif demo/compare-batch.sarif
 captionqc examples/demo.srt --max-chars-per-minute 200 --max-chars-per-minute-error 300
-captionqc examples/corte-removido.srt --compare examples/referencia-corte.srt --json demo/v6-segmented-compare.json --fix demo/corte-removido.segmented-fixed.srt --fix-segmented-drift
+captionqc examples/corte-removido.srt --compare examples/referencia-corte.srt --json demo/segmented-compare.json --fix demo/corte-removido.segmented-fixed.srt --fix-segmented-drift
 ```
 
 No SRT de demonstração são 3 legendas ok, 1 alerta e 2 erros: uma legenda

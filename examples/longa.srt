@@ -1,0 +1,11 @@
+1
+00:00:01,000 --> 00:00:03,500
+ESTA FRASE ESTÁ TODA EM MAIÚSCULAS.
+
+2
+00:00:04,000 --> 00:00:06,500
+Esta frase está toda em maiúsculas.
+
+3
+00:00:07,000 --> 00:00:15,000
+Primeiro explicamos o problema com calma e contexto suficiente. Depois mostramos a solução completa sem correr com a leitura.

@@ -1,0 +1,401 @@
+{
+  "tool": "CaptionQC",
+  "version": "6.0.0",
+  "mode": "compare",
+  "source": "dessincronizada.srt",
+  "format": "srt",
+  "reference": "referencia.srt",
+  "reference_format": "srt",
+  "summary": {
+    "status": "error",
+    "source_cues": 9,
+    "reference_cues": 8,
+    "matched_pairs": 8,
+    "counts": {
+      "ok": 0,
+      "warning": 4,
+      "error": 4
+    },
+    "only_in_source": 1,
+    "only_in_reference": 0,
+    "tolerance_ms": 250,
+    "error_ms": 1000,
+    "median_start_offset_ms": 1000,
+    "mean_start_offset_ms": 1000.0,
+    "p95_abs_start_offset_ms": 1600,
+    "max_abs_start_offset_ms": 1600,
+    "drift_ms_per_minute": 484.1,
+    "suggested_shift_ms": -1000,
+    "drift_model": {
+      "intercept_ms": 509,
+      "slope": 0.00806848,
+      "scale_factor": 0.99199609,
+      "residual_p95_ms": 125,
+      "pairs_used": 8,
+      "pairs_rejected": 0,
+      "span_ms": 148000,
+      "confidence": "high",
+      "correctable": true
+    },
+    "segmented_drift_model": {
+      "segments": [],
+      "breakpoints_ms": [],
+      "pairs_used": 0,
+      "residual_p95_ms": 0,
+      "confidence": "low",
+      "correctable": false
+    },
+    "systematic_shift": true
+  },
+  "pairs": [
+    {
+      "source_index": 1,
+      "source_line": 2,
+      "reference_index": 1,
+      "source_start_ms": 2400,
+      "source_end_ms": 4900,
+      "reference_start_ms": 2000,
+      "reference_end_ms": 4500,
+      "start_offset_ms": 400,
+      "end_offset_ms": 400,
+      "duration_diff_ms": 0,
+      "text_similarity": 1.0,
+      "status": "warning",
+      "issues": [
+        {
+          "code": "sync_offset",
+          "severity": "warning",
+          "message": "começa 400 ms atrasada em relação à referência (fim: +400 ms)"
+        }
+      ],
+      "source_text": "Bem-vindo à aula.",
+      "reference_text": "Bem-vindo à aula."
+    },
+    {
+      "source_index": 2,
+      "source_line": 6,
+      "reference_index": 2,
+      "source_start_ms": 5500,
+      "source_end_ms": 8000,
+      "reference_start_ms": 5000,
+      "reference_end_ms": 7500,
+      "start_offset_ms": 500,
+      "end_offset_ms": 500,
+      "duration_diff_ms": 0,
+      "text_similarity": 1.0,
+      "status": "warning",
+      "issues": [
+        {
+          "code": "sync_offset",
+          "severity": "warning",
+          "message": "começa 500 ms atrasada em relação à referência (fim: +500 ms)"
+        }
+      ],
+      "source_text": "Hoje falamos de sincronia.",
+      "reference_text": "Hoje falamos de sincronia."
+    },
+    {
+      "source_index": 3,
+      "source_line": 10,
+      "reference_index": 3,
+      "source_start_ms": 20700,
+      "source_end_ms": 23200,
+      "reference_start_ms": 20000,
+      "reference_end_ms": 22500,
+      "start_offset_ms": 700,
+      "end_offset_ms": 700,
+      "duration_diff_ms": 0,
+      "text_similarity": 1.0,
+      "status": "warning",
+      "issues": [
+        {
+          "code": "sync_offset",
+          "severity": "warning",
+          "message": "começa 700 ms atrasada em relação à referência (fim: +700 ms)"
+        }
+      ],
+      "source_text": "Primeiro, o problema.",
+      "reference_text": "Primeiro, o problema."
+    },
+    {
+      "source_index": 4,
+      "source_line": 14,
+      "reference_index": 4,
+      "source_start_ms": 40900,
+      "source_end_ms": 43400,
+      "reference_start_ms": 40000,
+      "reference_end_ms": 42500,
+      "start_offset_ms": 900,
+      "end_offset_ms": 900,
+      "duration_diff_ms": 0,
+      "text_similarity": 1.0,
+      "status": "warning",
+      "issues": [
+        {
+          "code": "sync_offset",
+          "severity": "warning",
+          "message": "começa 900 ms atrasada em relação à referência (fim: +900 ms)"
+        }
+      ],
+      "source_text": "Depois, a causa dele.",
+      "reference_text": "Depois, a causa dele."
+    },
+    {
+      "source_index": 5,
+      "source_line": 18,
+      "reference_index": 5,
+      "source_start_ms": 61100,
+      "source_end_ms": 63600,
+      "reference_start_ms": 60000,
+      "reference_end_ms": 62500,
+      "start_offset_ms": 1100,
+      "end_offset_ms": 1100,
+      "duration_diff_ms": 0,
+      "text_similarity": 1.0,
+      "status": "error",
+      "issues": [
+        {
+          "code": "sync_offset",
+          "severity": "error",
+          "message": "começa 1100 ms atrasada em relação à referência (fim: +1100 ms)"
+        }
+      ],
+      "source_text": "Um minuto de aula.",
+      "reference_text": "Um minuto de aula."
+    },
+    {
+      "source_index": 6,
+      "source_line": 22,
+      "reference_index": 6,
+      "source_start_ms": 91300,
+      "source_end_ms": 93800,
+      "reference_start_ms": 90000,
+      "reference_end_ms": 92500,
+      "start_offset_ms": 1300,
+      "end_offset_ms": 1300,
+      "duration_diff_ms": 0,
+      "text_similarity": 1.0,
+      "status": "error",
+      "issues": [
+        {
+          "code": "sync_offset",
+          "severity": "error",
+          "message": "começa 1300 ms atrasada em relação à referência (fim: +1300 ms)"
+        }
+      ],
+      "source_text": "Quase no fim do trecho.",
+      "reference_text": "Quase no fim do trecho."
+    },
+    {
+      "source_index": 7,
+      "source_line": 26,
+      "reference_index": 7,
+      "source_start_ms": 121500,
+      "source_end_ms": 124000,
+      "reference_start_ms": 120000,
+      "reference_end_ms": 122500,
+      "start_offset_ms": 1500,
+      "end_offset_ms": 1500,
+      "duration_diff_ms": 0,
+      "text_similarity": 1.0,
+      "status": "error",
+      "issues": [
+        {
+          "code": "sync_offset",
+          "severity": "error",
+          "message": "começa 1500 ms atrasada em relação à referência (fim: +1500 ms)"
+        }
+      ],
+      "source_text": "Revisando o que foi dito.",
+      "reference_text": "Revisando o que foi dito."
+    },
+    {
+      "source_index": 8,
+      "source_line": 30,
+      "reference_index": 8,
+      "source_start_ms": 151600,
+      "source_end_ms": 154100,
+      "reference_start_ms": 150000,
+      "reference_end_ms": 152500,
+      "start_offset_ms": 1600,
+      "end_offset_ms": 1600,
+      "duration_diff_ms": 0,
+      "text_similarity": 1.0,
+      "status": "error",
+      "issues": [
+        {
+          "code": "sync_offset",
+          "severity": "error",
+          "message": "começa 1600 ms atrasada em relação à referência (fim: +1600 ms)"
+        }
+      ],
+      "source_text": "Até a próxima aula.",
+      "reference_text": "Até a próxima aula."
+    }
+  ],
+  "only_in_source": [
+    {
+      "index": 9,
+      "start_ms": 160000,
+      "end_ms": 162500,
+      "duration_ms": 2500,
+      "style": "",
+      "speaker": "",
+      "source_line": 34,
+      "text": "Fala que só existe nesta versão."
+    }
+  ],
+  "only_in_reference": [],
+  "rhythm": {
+    "source": {
+      "duration_ms": 160100,
+      "first_start_ms": 2400,
+      "last_end_ms": 162500,
+      "speaking_ms": 22500,
+      "coverage_ratio": 0.1405,
+      "cues_per_minute": 3.37,
+      "chars_per_minute": 75.7,
+      "busiest_minute": {
+        "minute": 0,
+        "cue_count": 4,
+        "char_count": 85
+      },
+      "longest_silence": {
+        "gap_ms": 27700,
+        "after_cue": 5,
+        "before_cue": 6,
+        "start_ms": 63600,
+        "end_ms": 91300
+      },
+      "minutes": [
+        {
+          "minute": 0,
+          "start_ms": 0,
+          "end_ms": 60000,
+          "cue_count": 4,
+          "char_count": 85,
+          "word_count": 14,
+          "speaking_ms": 10000,
+          "silence_ms": 50000,
+          "coverage_ratio": 0.1667,
+          "avg_cps": 8.5,
+          "max_cps": 10.4,
+          "warning_count": 0,
+          "error_count": 0,
+          "chars_per_minute": 85.0,
+          "cues_per_minute": 4.0
+        },
+        {
+          "minute": 1,
+          "start_ms": 60000,
+          "end_ms": 120000,
+          "cue_count": 2,
+          "char_count": 41,
+          "word_count": 9,
+          "speaking_ms": 5000,
+          "silence_ms": 55000,
+          "coverage_ratio": 0.0833,
+          "avg_cps": 8.2,
+          "max_cps": 9.2,
+          "warning_count": 0,
+          "error_count": 0,
+          "chars_per_minute": 41.0,
+          "cues_per_minute": 2.0
+        },
+        {
+          "minute": 2,
+          "start_ms": 120000,
+          "end_ms": 162500,
+          "cue_count": 3,
+          "char_count": 76,
+          "word_count": 15,
+          "speaking_ms": 7500,
+          "silence_ms": 35000,
+          "coverage_ratio": 0.1765,
+          "avg_cps": 10.13,
+          "max_cps": 12.8,
+          "warning_count": 0,
+          "error_count": 0,
+          "chars_per_minute": 76.0,
+          "cues_per_minute": 3.0
+        }
+      ],
+      "alerts": []
+    },
+    "reference": {
+      "duration_ms": 150500,
+      "first_start_ms": 2000,
+      "last_end_ms": 152500,
+      "speaking_ms": 20000,
+      "coverage_ratio": 0.1329,
+      "cues_per_minute": 3.19,
+      "chars_per_minute": 67.77,
+      "busiest_minute": {
+        "minute": 0,
+        "cue_count": 4,
+        "char_count": 85
+      },
+      "longest_silence": {
+        "gap_ms": 27500,
+        "after_cue": 5,
+        "before_cue": 6,
+        "start_ms": 62500,
+        "end_ms": 90000
+      },
+      "minutes": [
+        {
+          "minute": 0,
+          "start_ms": 0,
+          "end_ms": 60000,
+          "cue_count": 4,
+          "char_count": 85,
+          "word_count": 14,
+          "speaking_ms": 10000,
+          "silence_ms": 50000,
+          "coverage_ratio": 0.1667,
+          "avg_cps": 8.5,
+          "max_cps": 10.4,
+          "warning_count": 0,
+          "error_count": 0,
+          "chars_per_minute": 85.0,
+          "cues_per_minute": 4.0
+        },
+        {
+          "minute": 1,
+          "start_ms": 60000,
+          "end_ms": 120000,
+          "cue_count": 2,
+          "char_count": 41,
+          "word_count": 9,
+          "speaking_ms": 5000,
+          "silence_ms": 55000,
+          "coverage_ratio": 0.0833,
+          "avg_cps": 8.2,
+          "max_cps": 9.2,
+          "warning_count": 0,
+          "error_count": 0,
+          "chars_per_minute": 41.0,
+          "cues_per_minute": 2.0
+        },
+        {
+          "minute": 2,
+          "start_ms": 120000,
+          "end_ms": 152500,
+          "cue_count": 2,
+          "char_count": 44,
+          "word_count": 9,
+          "speaking_ms": 5000,
+          "silence_ms": 27500,
+          "coverage_ratio": 0.1538,
+          "avg_cps": 8.8,
+          "max_cps": 10.0,
+          "warning_count": 0,
+          "error_count": 0,
+          "chars_per_minute": 44.0,
+          "cues_per_minute": 2.0
+        }
+      ],
+      "alerts": []
+    }
+  }
+}
