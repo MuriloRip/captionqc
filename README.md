@@ -1,21 +1,21 @@
 # CaptionQC
 
-Uma legenda pode estar sincronizada com o vídeo e ainda assim ser ruim de ler:
-texto rápido demais, linha comprida, uma fala sobrepondo a outra ou intervalo
-curto demais entre elas. O CaptionQC lê um arquivo SRT ou VTT, aponta esses
-problemas legenda por legenda e, quando dá para corrigir sem inventar texto ou
-tempo novo, gera uma cópia corrigida.
+Legenda sincronizada nem sempre é legenda legível. Às vezes o texto passa
+rápido demais, a linha fica comprida, uma fala sobrepõe a outra ou o intervalo
+entre elas é curto demais para acompanhar. O CaptionQC lê arquivos SRT e VTT,
+aponta esses problemas legenda por legenda e, quando a correção não exige
+inventar texto nem tempo novo, gera uma cópia corrigida.
 
-Ele foi feito para quem revisa legenda de vídeo, curso, streaming ou conteúdo
-acessível e quer uma checagem rápida antes de publicar. Roda localmente, usa
-só a biblioteca padrão do Python e não envia o arquivo para lugar nenhum.
+Serve para revisar legenda de vídeo, curso, streaming ou conteúdo acessível
+antes de publicar. Roda na sua máquina, usa só a biblioteca padrão do Python
+e não envia arquivo nenhum para fora.
 
 ## Instalação
 
 Requer Python 3.10 ou mais novo.
 
 ```bash
-git clone <url-do-repositorio>
+git clone https://github.com/MuriloRip/captionqc.git
 cd captionqc
 python3 -m pip install .
 captionqc --version
@@ -29,43 +29,80 @@ PYTHONPATH=src python3 -m captionqc examples/demo.srt
 
 ## Uso
 
+Um arquivo:
+
 ```bash
-# Resumo e problemas no terminal
 captionqc legenda.srt
-
-# Relatórios para guardar ou compartilhar
-captionqc legenda.srt --json relatorio.json --html relatorio.html
-
-# Cópia com correções seguras; o arquivo original não é alterado
+captionqc legenda.srt --json relatorio.json --html relatorio.html --csv relatorio.csv
 captionqc legenda.vtt --fix legenda-corrigida.vtt
+```
 
-# Limites mais rígidos para um público específico
+Um diretório inteiro, com busca recursiva por `.srt` e `.vtt`:
+
+```bash
+captionqc legendas/ --json lote.json --html lote.html --csv lote.csv
+captionqc legendas/ --fix-dir corrigidas/
+```
+
+No lote, o relatório traz o resultado de cada arquivo e o total. Arquivo
+ilegível não interrompe os outros: ele entra no relatório como ilegível e o
+código de saída final é 2. As cópias de `--fix-dir` espelham os caminhos
+relativos, então `legendas/modulo1/aula.srt` vira
+`corrigidas/modulo1/aula.srt`. O diretório de saída não pode ficar dentro do
+diretório auditado, para a próxima execução não auditar a própria correção.
+
+Também dá para passar vários arquivos de uma vez:
+
+```bash
+captionqc aula-01.srt aula-02.vtt --csv relatorio.csv
+```
+
+## Perfis
+
+`--profile` escolhe um conjunto de limites pronto:
+
+| Perfil | Para quê | CPS alerta/erro | Linha alerta/erro | Duração mínima | Intervalo |
+| --- | --- | ---: | ---: | ---: | ---: |
+| `padrao` | referência geral, sem assumir plataforma | 20 / 25 | 42 / 50 | 1000 ms | 80 ms |
+| `streaming` | TV ou computador, acompanhando a cena | 20 / 25 | 42 / 50 | 1000 ms | 80 ms |
+| `curso` | aula gravada, termo técnico na tela | 17 / 21 | 37 / 42 | 1200 ms | 100 ms |
+| `infantil` | criança em fase de leitura | 14 / 17 | 32 / 37 | 1500 ms | 120 ms |
+
+Esses números são ponto de partida, não norma de plataforma nem regra de
+acessibilidade. Eles existem para você não precisar montar os limites do zero
+toda vez. Qualquer flag sobrescreve o perfil:
+
+```bash
+captionqc legenda.srt --profile infantil --max-cps 16
 captionqc legenda.srt --max-cps 17 --max-chars-per-line 37 --min-gap-ms 120
 ```
 
-Use `captionqc --help` para ver todos os limites configuráveis.
+Use `captionqc --help` para ver todas as flags.
 
-### Exemplo reproduzível
+## Exemplo
 
-O repositório traz dois arquivos de demonstração:
+A pasta `examples/` traz material para testar sem procurar legenda:
 
 - `examples/demo.srt`: seis legendas com problemas plantados.
 - `examples/demo.vtt`: exemplo limpo.
+- `examples/lote/`: dois arquivos para auditoria em lote, um deles VTT com
+  identificador e posicionamento.
 
 ```bash
-captionqc examples/demo.srt --json demo/report.json --html demo/report.html --fix demo/demo.fixed.srt
+captionqc examples/demo.srt --json demo/report.json --html demo/report.html --csv demo/report.csv --fix demo/demo.fixed.srt
 captionqc examples/demo.vtt
+captionqc examples/lote --profile curso --json demo/lote-report.json --csv demo/lote-report.csv
 ```
 
-No SRT de demonstração, o resultado é 3 legendas ok, 1 alerta e 2 erros: uma
-legenda rápida e longa demais, uma sobreposição de 500 ms e um intervalo de
-40 ms. A cópia corrigida remove a sobreposição deixando 80 ms de intervalo. Os
-relatórios gerados ficam em `demo/report.json` e `demo/report.html`.
+No SRT de demonstração são 3 legendas ok, 1 alerta e 2 erros: uma legenda
+rápida e longa demais, uma sobreposição de 500 ms e um intervalo de 40 ms. A
+cópia corrigida remove a sobreposição deixando 80 ms de intervalo. Os
+relatórios gerados ficam em `demo/`.
 
 ## O que é verificado
 
 Cada legenda recebe `ok`, `warning` (alerta) ou `error` (erro), sempre com o
-motivo. Os padrões são:
+motivo. No perfil padrão:
 
 | Regra | Alerta | Erro |
 | --- | ---: | ---: |
@@ -77,51 +114,46 @@ motivo. Os padrões são:
 | Texto e ordem | fora de ordem | texto vazio |
 
 Caracteres por segundo conta o texto visível, sem tags de marcação, incluindo
-espaços entre palavras e excluindo quebras de linha.
+espaços entre palavras e excluindo quebras de linha. Combinação inválida de
+limites, como alerta maior que o limite de erro, é recusada antes da análise.
 
-Esses números são uma referência prática, não uma norma universal. Plataforma,
-tamanho de tela e público mudam o que é confortável; por isso os limites podem
-ser ajustados por flag. Combinações inválidas, como alerta maior que o limite
-de erro, são recusadas antes da análise.
+## Relatórios e códigos de saída
 
-## Saída e códigos de saída
-
-No terminal, a primeira linha resume o arquivo e as seguintes listam cada
-problema com o número da legenda. O JSON traz os limites usados, o resumo e os
-dados de cada legenda. O HTML é um relatório único, sem JavaScript nem arquivos
-externos.
+No terminal sai um resumo por arquivo e a lista de problemas. O JSON guarda
+perfil, limites usados, resumo e os dados de cada legenda; no lote, guarda
+também a lista de arquivos. O HTML é um arquivo único, sem JavaScript. O CSV
+tem uma linha por legenda, com código de cada problema, para abrir em
+planilha e filtrar.
 
 | Código | Significado |
 | ---: | --- |
 | 0 | nenhum erro; alertas são permitidos |
 | 1 | pelo menos uma legenda com erro |
-| 2 | uso inválido, arquivo ilegível/malformado ou falha ao gravar saída |
+| 2 | uso inválido, entrada ilegível/malformada ou falha ao gravar saída |
 
-Isso permite usar o CaptionQC em CI sem transformar alerta em falha do build.
-Se a sua regra for mais rígida, trate o campo `summary.status` do JSON no seu
-próprio script.
+Dá para usar em CI sem transformar alerta em falha do build. Se a sua regra
+for mais rígida, trate `summary.status` do JSON no seu próprio script.
 
 ## Correções seguras
 
-Com `--fix`, o CaptionQC grava outro arquivo aplicando apenas:
+Com `--fix` ou `--fix-dir`, o CaptionQC grava outro arquivo aplicando apenas:
 
 - ordenar as legendas pelo tempo de início;
 - normalizar espaços repetidos, bordas e linhas vazias;
 - remover sobreposição simples encurtando o fim da legenda anterior, de
   preferência deixando o intervalo mínimo configurado.
 
-Ele não reescreve texto, não quebra linha por conta própria e não tenta
-ressincronizar com a fala. Quando remover a sobreposição zeraria a duração, a
-legenda é mantida e o problema continua relatado. A saída não pode ser o mesmo
-arquivo da entrada.
+No WebVTT, identificador da legenda e posicionamento/estilo (`cue settings`,
+como `align:center` ou `line:90%`) são preservados na cópia. Ele não reescreve
+texto, não quebra linha por conta própria e não tenta ressincronizar com a
+fala. Quando remover a sobreposição zeraria a duração, a legenda fica como
+está e o problema continua no relatório. Saída nunca sobrescreve a entrada.
 
 ## Limites
 
 - Não avalia sincronia com o áudio, ortografia, tradução ou qualidade da
   transcrição.
-- Não entende se a quebra de linha faz sentido na frase.
-- Tags são ignoradas nas medições e preservadas no texto, mas posicionamento e
-  estilo VTT (`cue settings`) não são preservados na cópia corrigida.
+- Não sabe se a quebra de linha faz sentido na frase.
 - Arquivo VTT precisa do cabeçalho `WEBVTT`; bloco malformado gera erro em vez
   de ser ignorado em silêncio.
 - Não faz transcrição, tradução, edição de vídeo, nuvem, login ou dashboard.
@@ -132,9 +164,10 @@ arquivo da entrada.
 python3 -m unittest discover -s tests -v
 ```
 
-A CI roda os testes em Python 3.10, 3.11 e 3.12, instala o pacote e executa os
-exemplos. Para contribuir, veja [CONTRIBUTING.md](CONTRIBUTING.md). Mudanças
-por versão estão no [CHANGELOG.md](CHANGELOG.md); relatos de segurança seguem
+A CI roda os testes em Python 3.10, 3.11 e 3.12, instala o pacote e executa
+os exemplos, incluindo o lote. Para contribuir, veja
+[CONTRIBUTING.md](CONTRIBUTING.md). Mudanças por versão estão no
+[CHANGELOG.md](CHANGELOG.md); relatos de segurança seguem
 [SECURITY.md](SECURITY.md).
 
 ## Licença

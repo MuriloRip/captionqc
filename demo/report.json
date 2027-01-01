@@ -1,6 +1,7 @@
 {
   "tool": "CaptionQC",
-  "version": "1.0.0",
+  "version": "2.0.0",
+  "profile": "padrao",
   "source": "demo.srt",
   "format": "srt",
   "thresholds": {
@@ -40,7 +41,9 @@
       "char_count": 46,
       "cps": 18.4,
       "status": "ok",
-      "issues": []
+      "issues": [],
+      "identifier": null,
+      "settings": ""
     },
     {
       "index": 2,
@@ -67,7 +70,9 @@
           "severity": "error",
           "message": "linha com 69 caracteres, acima do limite de 50"
         }
-      ]
+      ],
+      "identifier": null,
+      "settings": ""
     },
     {
       "index": 3,
@@ -89,7 +94,9 @@
           "severity": "error",
           "message": "sobrepõe a próxima legenda em 500 ms"
         }
-      ]
+      ],
+      "identifier": null,
+      "settings": ""
     },
     {
       "index": 4,
@@ -111,7 +118,9 @@
           "severity": "warning",
           "message": "intervalo de 40 ms até a próxima, abaixo do recomendado de 80 ms"
         }
-      ]
+      ],
+      "identifier": null,
+      "settings": ""
     },
     {
       "index": 5,
@@ -127,7 +136,9 @@
       "char_count": 42,
       "cps": 17.07,
       "status": "ok",
-      "issues": []
+      "issues": [],
+      "identifier": null,
+      "settings": ""
     },
     {
       "index": 6,
@@ -143,7 +154,9 @@
       "char_count": 20,
       "cps": 6.67,
       "status": "ok",
-      "issues": []
+      "issues": [],
+      "identifier": null,
+      "settings": ""
     }
   ]
 }

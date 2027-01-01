@@ -39,3 +39,15 @@ jobs:
           test -s /tmp/report.json
           test -s /tmp/report.html
           test -s /tmp/demo.fixed.srt
+      - name: Run batch demo with profile and CSV
+        shell: bash
+        run: |
+          set +e
+          captionqc examples/lote --profile curso --json /tmp/lote.json --csv /tmp/lote.csv --fix-dir /tmp/corrigidas
+          code=$?
+          set -e
+          test "$code" -eq 1
+          test -s /tmp/lote.json
+          test -s /tmp/lote.csv
+          test -s /tmp/corrigidas/aula-01.srt
+          grep -q "align:center" /tmp/corrigidas/aula-02.vtt

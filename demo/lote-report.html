@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>CaptionQC — lote</title>
+<style>
+body { font-family: system-ui, sans-serif; margin: 2rem; color: #1a1a1a; }
+table { border-collapse: collapse; width: 100%; font-size: 0.9rem; margin-bottom: 2rem; }
+th, td { border: 1px solid #ccc; padding: 0.4rem 0.6rem; text-align: left; vertical-align: top; }
+th { background: #f0f0f0; }
+.status-ok { color: #137333; font-weight: 600; }
+.status-warning { color: #b06000; font-weight: 600; }
+.status-error, .status-unreadable { color: #b3261e; font-weight: 600; }
+</style>
+</head>
+<body>
+<h1>CaptionQC — auditoria em lote</h1>
+<p>Arquivos: 2 · Legendas: 4 ·
+ok: 2 · alertas: 1 ·
+erros: 1 ·
+ilegíveis: 0 ·
+Resultado geral: error</p>
+<h1>CaptionQC — relatório de qualidade de legendas</h1>
+<p>Arquivo: <strong>aula-01.srt</strong> (srt) ·
+Legendas: 2 ·
+<span class="status-ok">ok: 1</span> ·
+<span class="status-warning">alertas: 0</span> ·
+<span class="status-error">erros: 1</span> ·
+Resultado geral: <span class="status-error">error</span></p>
+<table>
+<thead><tr><th>#</th><th>Tempo</th><th>Duração</th><th>Intervalo p/ próxima (ms)</th>
+<th>Caracteres/s</th><th>Linhas</th><th>Maior linha</th><th>Status</th><th>Texto</th><th>Problemas</th></tr></thead>
+<tbody>
+<tr><td>1</td><td>00:00:01.000 → 00:00:03.500</td><td>2500 ms</td><td>500</td><td>10.4</td><td>1</td><td>26</td><td class="status-ok">ok</td><td>Bem-vindo à primeira aula.</td><td>—</td></tr>
+<tr><td>2</td><td>00:00:04.000 → 00:00:05.000</td><td>1000 ms</td><td>—</td><td>51.0</td><td>1</td><td>51</td><td class="status-error">error</td><td>Frase longa demais para um segundo só de tela aqui.</td><td>[warning] duração de 1000 ms, abaixo do recomendado de 1200 ms<br>[error] 51.0 caracteres/s, acima do limite de 21<br>[error] linha com 51 caracteres, acima do limite de 42</td></tr>
+</tbody>
+</table>
+
+<h1>CaptionQC — relatório de qualidade de legendas</h1>
+<p>Arquivo: <strong>aula-02.vtt</strong> (vtt) ·
+Legendas: 2 ·
+<span class="status-ok">ok: 1</span> ·
+<span class="status-warning">alertas: 1</span> ·
+<span class="status-error">erros: 0</span> ·
+Resultado geral: <span class="status-warning">warning</span></p>
+<table>
+<thead><tr><th>#</th><th>Tempo</th><th>Duração</th><th>Intervalo p/ próxima (ms)</th>
+<th>Caracteres/s</th><th>Linhas</th><th>Maior linha</th><th>Status</th><th>Texto</th><th>Problemas</th></tr></thead>
+<tbody>
+<tr><td>1</td><td>00:00:01.000 → 00:00:03.500</td><td>2500 ms</td><td>500</td><td>10.0</td><td>1</td><td>25</td><td class="status-ok">ok</td><td>Bem-vindo à segunda aula.</td><td>—</td></tr>
+<tr><td>2</td><td>00:00:04.000 → 00:00:06.500</td><td>2500 ms</td><td>—</td><td>18.4</td><td>2</td><td>25</td><td class="status-warning">warning</td><td>Nesta aula, vamos começar<br>com calma e clareza.</td><td>[warning] 18.4 caracteres/s, acima do recomendado de 17</td></tr>
+</tbody>
+</table>
+
+</body>
+</html>

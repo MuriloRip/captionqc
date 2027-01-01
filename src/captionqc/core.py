@@ -5,11 +5,13 @@ floating-point drift in overlap/gap calculations.
 """
 from __future__ import annotations
 
+import csv
 import html
+import io
 import json
 import math
 import re
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 
 from . import __version__
@@ -30,6 +32,8 @@ class Cue:
     start_ms: int
     end_ms: int
     lines: list[str] = field(default_factory=list)
+    identifier: str | None = None  # WebVTT cue identifier, when present
+    settings: str = ""  # WebVTT cue settings after the end timestamp
 
     @property
     def duration_ms(self) -> int:
@@ -98,6 +102,68 @@ class Thresholds:
             raise ValueError("o alerta de caracteres por linha não pode superar o erro")
 
 
+@dataclass(frozen=True)
+class Profile:
+    name: str
+    description: str
+    thresholds: Thresholds
+
+
+# Presets are starting points chosen for common reading situations. They are
+# not presented as a platform rule or an accessibility standard; every limit
+# can still be overridden from the command line.
+PROFILES: dict[str, Profile] = {
+    "padrao": Profile(
+        "padrao",
+        "referência geral da v1, sem assumir plataforma ou público",
+        Thresholds(),
+    ),
+    "streaming": Profile(
+        "streaming",
+        "tela de TV ou computador, leitura acompanhando a cena",
+        Thresholds(),
+    ),
+    "curso": Profile(
+        "curso",
+        "aula gravada, com mais tempo para ler termo técnico e acompanhar a tela",
+        Thresholds(
+            max_cps_warning=17.0,
+            max_cps_error=21.0,
+            min_duration_ms=1200,
+            min_duration_error_ms=600,
+            max_chars_per_line=37,
+            max_chars_per_line_error=42,
+            min_gap_ms=100,
+        ),
+    ),
+    "infantil": Profile(
+        "infantil",
+        "criança em fase de leitura, frases curtas e permanência maior na tela",
+        Thresholds(
+            max_cps_warning=14.0,
+            max_cps_error=17.0,
+            min_duration_ms=1500,
+            min_duration_error_ms=800,
+            max_lines=2,
+            max_lines_error=2,
+            max_chars_per_line=32,
+            max_chars_per_line_error=37,
+            min_gap_ms=120,
+        ),
+    ),
+}
+
+
+def profile_thresholds(name: str, overrides: dict | None = None) -> Thresholds:
+    """Return a profile's thresholds with explicit overrides applied."""
+    try:
+        base = PROFILES[name].thresholds
+    except KeyError as exc:
+        raise ValueError(f"perfil desconhecido: {name}") from exc
+    clean = {k: v for k, v in (overrides or {}).items() if v is not None}
+    return replace(base, **clean)
+
+
 @dataclass
 class Issue:
     code: str
@@ -119,6 +185,8 @@ class CueReport:
     cps: float | None
     status: str  # "ok" | "warning" | "error"
     issues: list[Issue] = field(default_factory=list)
+    identifier: str | None = None
+    settings: str = ""
 
 
 def parse_timestamp(value: str) -> int:
@@ -193,12 +261,17 @@ def parse_captions(content: str, fmt: str) -> list[Cue]:
         trailing = timing_line[match.end():] if match else ""
         if not match or (trailing and not trailing[0].isspace()):
             raise ValueError(f"linha de tempo inválida: {lines[timing_at]!r}")
+        identifier = None
+        if fmt == "vtt" and timing_at > 0:
+            identifier = "\n".join(lines[:timing_at])
         cues.append(
             Cue(
                 index=len(cues) + 1,
                 start_ms=parse_timestamp(match.group("start")),
                 end_ms=parse_timestamp(match.group("end")),
                 lines=lines[timing_at + 1 :],
+                identifier=identifier,
+                settings=trailing.strip() if fmt == "vtt" else "",
             )
         )
     return cues
@@ -281,6 +354,8 @@ def check_cues(cues: list[Cue], thresholds: Thresholds | None = None) -> list[Cu
             cps=round(cps, 2) if cps is not None else None,
             status=status,
             issues=issues,
+            identifier=cue.identifier,
+            settings=cue.settings,
         ))
     return reports
 
@@ -297,10 +372,12 @@ def summarize(reports: list[CueReport]) -> dict:
 
 
 def build_report(source: str, fmt: str, reports: list[CueReport],
-                 thresholds: Thresholds | None = None) -> dict:
+                 thresholds: Thresholds | None = None,
+                 profile: str = "padrao") -> dict:
     return {
         "tool": "CaptionQC",
         "version": __version__,
+        "profile": profile,
         "source": source,
         "format": fmt,
         "thresholds": asdict(thresholds or Thresholds()),
@@ -309,11 +386,94 @@ def build_report(source: str, fmt: str, reports: list[CueReport],
     }
 
 
+def build_batch_report(files: list[dict], thresholds: Thresholds | None = None,
+                       profile: str = "padrao") -> dict:
+    counts = {"ok": 0, "warning": 0, "error": 0}
+    file_counts = {"ok": 0, "warning": 0, "error": 0, "unreadable": 0}
+    total_cues = 0
+    for item in files:
+        if item.get("error"):
+            file_counts["unreadable"] += 1
+            continue
+        summary = item["summary"]
+        total_cues += summary["total_cues"]
+        for status in counts:
+            counts[status] += summary["counts"][status]
+        file_counts[summary["status"]] += 1
+    if file_counts["unreadable"]:
+        status = "unreadable"
+    elif counts["error"]:
+        status = "error"
+    elif counts["warning"]:
+        status = "warning"
+    else:
+        status = "ok"
+    return {
+        "tool": "CaptionQC",
+        "version": __version__,
+        "profile": profile,
+        "thresholds": asdict(thresholds or Thresholds()),
+        "summary": {
+            "files": len(files),
+            "total_cues": total_cues,
+            "counts": counts,
+            "file_counts": file_counts,
+            "status": status,
+        },
+        "files": files,
+    }
+
+
 def render_json(report: dict) -> str:
     return json.dumps(report, ensure_ascii=False, indent=2) + "\n"
 
 
+def render_csv(report: dict) -> str:
+    """One row per cue; batch reports add one row per unreadable file."""
+    output = io.StringIO(newline="")
+    writer = csv.writer(output)
+    writer.writerow([
+        "source", "format", "cue", "identifier", "settings", "start_ms",
+        "end_ms", "duration_ms", "gap_to_next_ms", "line_count",
+        "max_chars_per_line", "char_count", "cps", "status", "issue_codes",
+        "issues", "text", "file_error",
+    ])
+    files = report.get("files") or [report]
+    for item in files:
+        if item.get("error"):
+            writer.writerow([
+                item.get("source", ""), item.get("format", ""), "", "", "",
+                "", "", "", "", "", "", "", "", "unreadable", "", "", "",
+                item["error"],
+            ])
+            continue
+        for cue in item["cues"]:
+            writer.writerow([
+                item.get("source", ""),
+                item.get("format", ""),
+                cue["index"],
+                cue.get("identifier") or "",
+                cue.get("settings", ""),
+                cue["start_ms"],
+                cue["end_ms"],
+                cue["duration_ms"],
+                "" if cue["gap_to_next_ms"] is None else cue["gap_to_next_ms"],
+                cue["line_count"],
+                cue["max_chars_per_line"],
+                cue["char_count"],
+                "" if cue["cps"] is None else cue["cps"],
+                cue["status"],
+                ";".join(i["code"] for i in cue["issues"]),
+                " | ".join(i["message"] for i in cue["issues"]),
+                " / ".join(cue["lines"]),
+                "",
+            ])
+    return output.getvalue()
+
+
 def render_html(report: dict) -> str:
+    if "files" in report:
+        return _render_batch_html(report)
     summary = report["summary"]
     rows = []
     for cue in report["cues"]:
@@ -368,6 +528,53 @@ Resultado geral: <span class="status-{summary['status']}">{summary['status']}</s
 """
 
 
+def _render_batch_html(report: dict) -> str:
+    summary = report["summary"]
+    sections = []
+    for item in report["files"]:
+        if item.get("error"):
+            sections.append(
+                f"<h2>{html.escape(item['source'])}</h2>"
+                f"<p class=\"status-error\">Não foi possível ler: "
+                f"{html.escape(item['error'])}</p>"
+            )
+        else:
+            single = {
+                "source": item["source"],
+                "format": item["format"],
+                "summary": item["summary"],
+                "cues": item["cues"],
+            }
+            body = render_html(single)
+            sections.append(body[body.index("<h1>"):body.rindex("</body>")])
+    return f"""<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>CaptionQC — lote</title>
+<style>
+body {{ font-family: system-ui, sans-serif; margin: 2rem; color: #1a1a1a; }}
+table {{ border-collapse: collapse; width: 100%; font-size: 0.9rem; margin-bottom: 2rem; }}
+th, td {{ border: 1px solid #ccc; padding: 0.4rem 0.6rem; text-align: left; vertical-align: top; }}
+th {{ background: #f0f0f0; }}
+.status-ok {{ color: #137333; font-weight: 600; }}
+.status-warning {{ color: #b06000; font-weight: 600; }}
+.status-error, .status-unreadable {{ color: #b3261e; font-weight: 600; }}
+</style>
+</head>
+<body>
+<h1>CaptionQC — auditoria em lote</h1>
+<p>Arquivos: {summary['files']} · Legendas: {summary['total_cues']} ·
+ok: {summary['counts']['ok']} · alertas: {summary['counts']['warning']} ·
+erros: {summary['counts']['error']} ·
+ilegíveis: {summary['file_counts']['unreadable']} ·
+Resultado geral: {summary['status']}</p>
+{chr(10).join(sections)}
+</body>
+</html>
+"""
+
+
 def normalize_spacing(lines: list[str]) -> list[str]:
     normalized = []
     for line in lines:
@@ -399,7 +606,7 @@ def apply_safe_fixes(
     """
     t = thresholds or Thresholds()
     notes: list[str] = []
-    fixed = [Cue(c.index, c.start_ms, c.end_ms, normalize_spacing(c.lines)) for c in cues]
+    fixed = [Cue(c.index, c.start_ms, c.end_ms, normalize_spacing(c.lines), c.identifier, c.settings) for c in cues]
     if any(f.lines != c.lines for f, c in zip(fixed, cues)):
         notes.append("espaçamento normalizado")
     ordered = sorted(fixed, key=lambda c: (c.start_ms, c.end_ms))
@@ -439,8 +646,14 @@ def render_captions(cues: list[Cue], fmt: str) -> str:
             f"{format_timestamp(cue.start_ms, fmt)} --> "
             f"{format_timestamp(cue.end_ms, fmt)}"
         )
+        if fmt == "vtt" and cue.settings:
+            timing = f"{timing} {cue.settings}"
         if fmt == "srt":
             blocks.append("\n".join([str(cue.index), timing, *cue.lines]))
         else:
-            blocks.append("\n".join([timing, *cue.lines]))
+            parts = []
+            if cue.identifier:
+                parts.append(cue.identifier)
+            parts.extend([timing, *cue.lines])
+            blocks.append("\n".join(parts))
     return "\n\n".join(blocks) + "\n"

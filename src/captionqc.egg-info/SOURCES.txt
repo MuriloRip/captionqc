@@ -1,0 +1,15 @@
+LICENSE
+README.md
+pyproject.toml
+src/captionqc/__init__.py
+src/captionqc/__main__.py
+src/captionqc/cli.py
+src/captionqc/core.py
+src/captionqc.egg-info/PKG-INFO
+src/captionqc.egg-info/SOURCES.txt
+src/captionqc.egg-info/dependency_links.txt
+src/captionqc.egg-info/entry_points.txt
+src/captionqc.egg-info/top_level.txt
+tests/test_captionqc.py
+tests/test_edge_cases.py
+tests/test_v2.py
