@@ -3,6 +3,48 @@
 Todas as mudanças relevantes do CaptionQC ficam registradas aqui. O projeto
 segue [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
+## [5.0.0] - 2027-01-01
+
+### Adicionado
+
+- Correção de deriva por escala de tempo com `--fix-drift` (opt-in, junto
+  de `--compare --fix` ou `--compare-dir --fix-dir`): em vez de só deslocar
+  pelo valor mediano, ajusta um modelo afim do atraso ao longo do vídeo,
+  com rejeição de pares fora da curva, e remapeia os tempos da origem.
+  O relatório da comparação traz o modelo em `summary.drift_model`
+  (intercepto, inclinação, fator de escala, resíduo p95 e pares usados).
+  Deriva acima de 10% ou com menos de 3 pares não é corrigida.
+- Entrada TTML/DFXP e SBV. TTML lê os `<p>` com tempo herdado do `<div>`,
+  expressões de relógio e de offset (`12.5s`, `500ms`, quadros e ticks),
+  estilo, região e `xml:id`; SBV lê o formato do YouTube, incluindo
+  `[br]`. Lote coleta `.ttml`, `.dfxp` e `.sbv` também, e a cópia corrigida
+  sai no mesmo formato.
+- Comparação em lote pasta contra pasta com `--compare-dir`: pareia pelo
+  caminho relativo sem extensão (formatos podem diferir entre os lados),
+  lista arquivo sem correspondente dos dois lados e agrega terminal, JSON,
+  HTML, CSV, SARIF e ritmo. Com `--fix-dir`, grava as cópias alinhadas
+  espelhando a pasta de origem.
+- Alerta de ritmo por minuto configurável, desligado por padrão:
+  `--max-chars-per-minute`/`--max-chars-per-minute-error` e
+  `--max-cues-per-minute`/`--max-cues-per-minute-error`. O alerta aparece
+  no terminal, no JSON (`summary.rhythm.alerts`), no HTML e no SARIF;
+  no nível de erro, reprova com código de saída 1.
+
+### Corrigido
+
+- A cópia corrigida de ASS/SSA agora preserva a seção de estilos original
+  (e o restante do cabeçalho e das seções fora de `[Events]`) em vez de
+  regenerar estilos com valores padrão. Fonte, cor e margens do autor
+  sobrevivem à correção.
+
+### Compatibilidade
+
+- Comandos, códigos de saída e campos existentes continuam valendo. O JSON
+  da comparação ganhou `summary.drift_model`; o ritmo ganhou `alerts` e as
+  taxas por minuto de cada minuto. Alerta de ritmo só existe quando um
+  limite é configurado, então o comportamento anterior não muda sozinho.
+  A correção de deriva nunca acontece sem `--fix-drift`.
+
 ## [4.0.0] - 2027-01-01
 
 ### Adicionado

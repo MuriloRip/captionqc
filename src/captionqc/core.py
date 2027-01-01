@@ -14,6 +14,7 @@ import json
 import math
 import re
 import statistics
+import xml.etree.ElementTree as ET
 from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 
@@ -54,6 +55,8 @@ class Cue:
     speaker: str = ""  # ASS/SSA Name/Actor field, when present
     ass_format: tuple[str, ...] = ()  # original ASS/SSA Events field order
     ass_fields: tuple[str, ...] = ()  # original ASS/SSA field values
+    ass_preamble: tuple[str, ...] = ()  # Script Info/styles before [Events]
+    ass_trailer: tuple[str, ...] = ()  # sections after [Events], verbatim
 
     @property
     def duration_ms(self) -> int:
@@ -94,6 +97,12 @@ class Thresholds:
     max_chars_per_line: int = 42
     max_chars_per_line_error: int = 50
     min_gap_ms: int = 80
+    # Rhythm alerts are opt-in: None keeps the pre-v5 behaviour of only
+    # reporting the pace. Rates are per minute bucket (see compute_rhythm).
+    max_chars_per_minute_warning: float | None = None
+    max_chars_per_minute_error: float | None = None
+    max_cues_per_minute_warning: float | None = None
+    max_cues_per_minute_error: float | None = None
 
     def __post_init__(self) -> None:
         numeric = (
@@ -120,6 +129,23 @@ class Thresholds:
             raise ValueError("o alerta de linhas não pode superar o limite de erro")
         if self.max_chars_per_line > self.max_chars_per_line_error:
             raise ValueError("o alerta de caracteres por linha não pode superar o erro")
+        for warning, error, label in (
+            (self.max_chars_per_minute_warning,
+             self.max_chars_per_minute_error, "caracteres por minuto"),
+            (self.max_cues_per_minute_warning,
+             self.max_cues_per_minute_error, "legendas por minuto"),
+        ):
+            for value in (warning, error):
+                if value is not None and (
+                    not math.isfinite(value) or value <= 0
+                ):
+                    raise ValueError(
+                        f"o limite de {label} deve ser positivo e finito"
+                    )
+            if warning is not None and error is not None and warning > error:
+                raise ValueError(
+                    f"o alerta de {label} não pode superar o limite de erro"
+                )
 
 
 @dataclass(frozen=True)
@@ -237,6 +263,8 @@ def format_timestamp(ms: int, fmt: str) -> str:
         if centis == 100:
             return format_timestamp(ms + 10, fmt)
         return f"{hours}:{minutes:02d}:{seconds:02d}.{centis:02d}"
+    if fmt == "sbv":
+        return f"{hours}:{minutes:02d}:{seconds:02d}.{millis:03d}"
     sep = "," if fmt == "srt" else "."
     return f"{hours:02d}:{minutes:02d}:{seconds:02d}{sep}{millis:03d}"
 
@@ -249,13 +277,25 @@ def detect_format(path: str | Path, content: str) -> str:
         return "vtt"
     if suffix in (".ass", ".ssa"):
         return suffix.lstrip(".")
+    if suffix in (".ttml", ".dfxp"):
+        return "ttml"
+    if suffix == ".sbv":
+        return "sbv"
     stripped = content.lstrip("\ufeff \r\n")
     if stripped.startswith("WEBVTT"):
         return "vtt"
     lowered = stripped.lower()
     if "[events]" in lowered and ("dialogue:" in lowered or "format:" in lowered):
         return "ass"
-    raise ValueError("formato não suportado: use um arquivo .srt, .vtt, .ass ou .ssa")
+    if lowered.startswith(("<?xml", "<tt")) and "<tt" in lowered[:2000]:
+        return "ttml"
+    if re.match(r"^\d+:\d{2}:\d{2}\.\d{1,3},\d+:\d{2}:\d{2}\.\d{1,3}\s*$",
+                stripped.splitlines()[0] if stripped else ""):
+        return "sbv"
+    raise ValueError(
+        "formato não suportado: use um arquivo .srt, .vtt, .ass, .ssa, "
+        ".ttml, .dfxp ou .sbv"
+    )
 
 
 def parse_captions(content: str, fmt: str) -> list[Cue]:
@@ -268,6 +308,10 @@ def parse_captions(content: str, fmt: str) -> list[Cue]:
     content = content.lstrip("\ufeff").replace("\r\n", "\n").replace("\r", "\n")
     if fmt in ("ass", "ssa"):
         return _parse_ass(content, fmt)
+    if fmt == "ttml":
+        return _parse_ttml(content)
+    if fmt == "sbv":
+        return _parse_sbv(content)
     if fmt == "vtt" and not content.lstrip().startswith("WEBVTT"):
         raise ValueError("arquivo VTT sem cabeçalho WEBVTT")
     blocks = re.split(r"\n\s*\n", content.strip())
@@ -313,6 +357,173 @@ def parse_captions(content: str, fmt: str) -> list[Cue]:
 
 
 
+_SBV_TIMING_RE = re.compile(
+    r"^(\d+):(\d{2}):(\d{2})\.(\d{1,3}),(\d+):(\d{2}):(\d{2})\.(\d{1,3})$"
+)
+
+
+def _sbv_timestamp(hours: str, minutes: str, seconds: str, frac: str) -> int:
+    if int(minutes) >= 60 or int(seconds) >= 60:
+        raise ValueError("timestamp SBV inválido")
+    return (
+        (int(hours) * 3600 + int(minutes) * 60 + int(seconds)) * 1000
+        + int((frac + "000")[:3])
+    )
+
+
+def _parse_sbv(content: str) -> list[Cue]:
+    """Parse YouTube SBV: ``H:MM:SS.mmm,H:MM:SS.mmm`` then text lines.
+
+    ``[br]`` inside a line is a line break in files exported by some tools.
+    A block without a timing line is an error, not silently skipped.
+    """
+    cues: list[Cue] = []
+    for block in re.split(r"\n\s*\n", content.strip()):
+        lines = [line.rstrip() for line in block.split("\n") if line.strip()]
+        if not lines:
+            continue
+        match = _SBV_TIMING_RE.match(lines[0].strip())
+        if not match:
+            raise ValueError(f"bloco SBV sem linha de tempo: {block[:80]!r}")
+        groups = match.groups()
+        text_lines: list[str] = []
+        for line in lines[1:]:
+            text_lines.extend(part.strip() for part in line.split("[br]"))
+        cues.append(Cue(
+            index=len(cues) + 1,
+            start_ms=_sbv_timestamp(*groups[:4]),
+            end_ms=_sbv_timestamp(*groups[4:]),
+            lines=[line for line in text_lines if line],
+        ))
+    return cues
+
+
+def _ttml_local(tag: str) -> str:
+    return tag.rsplit("}", 1)[-1].casefold()
+
+
+def _ttml_time(value: str, frame_rate: float, tick_rate: float) -> int:
+    """TTML time expression to milliseconds.
+
+    Supports clock time (``HH:MM:SS.mmm`` and ``HH:MM:SS:FF`` frames) and
+    offset time (``12.5s``, ``500ms``, ``2m``, ``1h``, ``30f``, ``90t``).
+    """
+    text = value.strip()
+    match = re.fullmatch(r"(\d+):(\d{2}):(\d{2})(?:[.:](\d{1,3}))?", text)
+    if match:
+        hours, minutes, seconds, frac = match.groups()
+        if int(minutes) >= 60 or int(seconds) >= 60:
+            raise ValueError(f"tempo TTML inválido: {value!r}")
+        millis = 0
+        if frac is not None:
+            if "." in text:
+                millis = int((frac + "000")[:3])
+            else:  # frames after the last colon
+                if frame_rate <= 0:
+                    raise ValueError(f"tempo TTML em quadros sem frameRate: {value!r}")
+                millis = round(int(frac) * 1000 / frame_rate)
+        return (int(hours) * 3600 + int(minutes) * 60 + int(seconds)) * 1000 + millis
+    match = re.fullmatch(r"(\d+(?:\.\d+)?)(h|m|s|ms|f|t)", text)
+    if not match:
+        raise ValueError(f"tempo TTML inválido: {value!r}")
+    amount, unit = float(match.group(1)), match.group(2)
+    factors = {"h": 3_600_000, "m": 60_000, "s": 1000, "ms": 1}
+    if unit in factors:
+        return round(amount * factors[unit])
+    if unit == "f":
+        if frame_rate <= 0:
+            raise ValueError(f"tempo TTML em quadros sem frameRate: {value!r}")
+        return round(amount * 1000 / frame_rate)
+    if tick_rate <= 0:
+        raise ValueError(f"tempo TTML em ticks sem tickRate: {value!r}")
+    return round(amount * 1000 / tick_rate)
+
+
+def _ttml_text_lines(element) -> list[str]:
+    """Visible lines of a TTML <p>: spans flattened, <br/> breaks lines."""
+    lines: list[str] = [""]
+    def walk(node) -> None:
+        if node.text:
+            lines[-1] += node.text
+        for child in node:
+            if _ttml_local(child.tag) == "br":
+                lines.append("")
+            else:
+                walk(child)
+            if child.tail:
+                lines[-1] += child.tail
+    walk(element)
+    cleaned = [re.sub(r"[ \t]+", " ", line).strip() for line in lines]
+    return [line for line in cleaned if line]
+
+
+def _parse_ttml(content: str) -> list[Cue]:
+    """Parse TTML/DFXP ``<p>`` cues, honouring timing inherited from <div>.
+
+    Style and region names are kept on the cue (style/speaker fields), the
+    xml:id becomes the identifier. Layout, styling rules and metadata are
+    not interpreted; a corrected copy is regenerated as plain TTML.
+    """
+    if "<!DOCTYPE" in content or "<!ENTITY" in content:
+        raise ValueError("TTML com DOCTYPE/ENTITY não é aceito")
+    try:
+        root = ET.fromstring(content.encode("utf-8"))
+    except ET.ParseError as exc:
+        raise ValueError(f"TTML malformado: {exc}") from exc
+    if _ttml_local(root.tag) != "tt":
+        raise ValueError("arquivo TTML sem elemento raiz <tt>")
+    frame_rate = tick_rate = 0.0
+    for key, value in root.attrib.items():
+        name = _ttml_local(key)
+        try:
+            if name == "framerate":
+                frame_rate = float(value)
+            elif name == "tickrate":
+                tick_rate = float(value)
+        except ValueError:
+            raise ValueError(f"atributo TTML inválido: {key}={value!r}") from None
+    cues: list[Cue] = []
+
+    def attr(element, name: str) -> str | None:
+        for key, value in element.attrib.items():
+            if _ttml_local(key) == name:
+                return value
+        return None
+
+    def walk(element, base_ms: int, inherited_style: str) -> None:
+        style = attr(element, "style") or inherited_style
+        begin = attr(element, "begin")
+        start = base_ms + (
+            _ttml_time(begin, frame_rate, tick_rate) if begin else 0
+        )
+        if _ttml_local(element.tag) == "p":
+            end_value = attr(element, "end")
+            dur_value = attr(element, "dur")
+            if end_value:
+                end = base_ms + _ttml_time(end_value, frame_rate, tick_rate)
+            elif dur_value:
+                end = start + _ttml_time(dur_value, frame_rate, tick_rate)
+            else:
+                raise ValueError("legenda TTML <p> sem end nem dur")
+            cues.append(Cue(
+                index=len(cues) + 1,
+                start_ms=start,
+                end_ms=end,
+                lines=_ttml_text_lines(element),
+                identifier=attr(element, "id"),
+                style=style,
+                speaker=attr(element, "region") or "",
+            ))
+            return
+        for child in element:
+            walk(child, start, style)
+
+    walk(root, 0, "")
+    if not cues:
+        raise ValueError("nenhuma legenda <p> encontrada no TTML")
+    return cues
+
+
 def _parse_ass_timestamp(value: str) -> int:
     """ASS/SSA time: H:MM:SS.cc (centiseconds; milliseconds tolerated)."""
     match = re.fullmatch(r"(\d+):(\d{2}):(\d{2})\.(\d{1,3})", value.strip())
@@ -338,15 +549,26 @@ def _parse_ass(content: str, fmt: str) -> list[Cue]:
     fields: list[str] | None = None
     cues: list[Cue] = []
     saw_events = False
+    # Everything before [Events] (Script Info, the original style section,
+    # fonts) and after it is kept verbatim on each cue, so a corrected copy
+    # keeps the author's fonts and colours instead of regenerated defaults.
+    preamble: list[str] = []
+    trailer: list[str] = []
     for raw_line in content.split("\n"):
         line = raw_line.strip()
-        if not line or line.startswith(";"):
-            continue
         if line.startswith("[") and line.endswith("]"):
-            section = line[1:-1].strip().casefold()
-            saw_events = saw_events or section == "events"
+            new_section = line[1:-1].strip().casefold()
+            if new_section == "events" and not saw_events:
+                section = new_section
+                saw_events = True
+                continue
+            section = new_section
+            (trailer if saw_events else preamble).append(raw_line.rstrip())
             continue
         if section != "events":
+            (trailer if saw_events else preamble).append(raw_line.rstrip())
+            continue
+        if not line or line.startswith(";"):
             continue
         key, sep, rest = line.partition(":")
         if not sep:
@@ -395,6 +617,15 @@ def _parse_ass(content: str, fmt: str) -> list[Cue]:
         raise ValueError("arquivo ASS/SSA sem seção [Events]")
     if fields is None:
         raise ValueError("seção [Events] sem linha Format")
+    while preamble and not preamble[-1].strip():
+        preamble.pop()
+    while trailer and not trailer[0].strip():
+        trailer.pop(0)
+    while trailer and not trailer[-1].strip():
+        trailer.pop()
+    for cue in cues:
+        cue.ass_preamble = tuple(preamble)
+        cue.ass_trailer = tuple(trailer)
     return cues
 
 
@@ -518,7 +749,7 @@ def check_cues(cues: list[Cue], thresholds: Thresholds | None = None) -> list[Cu
 
 
 
-def compute_rhythm(items: list) -> dict:
+def compute_rhythm(items: list, thresholds: Thresholds | None = None) -> dict:
     """Reading rhythm per minute plus whole-file pace and longest silence.
 
     ``items`` are Cue or CueReport objects. A cue counts in the minute where
@@ -545,6 +776,7 @@ def compute_rhythm(items: list) -> dict:
             "duration_ms": 0, "speaking_ms": 0, "coverage_ratio": 0.0,
             "cues_per_minute": 0.0, "chars_per_minute": 0.0,
             "busiest_minute": None, "longest_silence": None, "minutes": [],
+            "alerts": [],
         }
     first_start = min(row["start_ms"] for row in rows)
     last_end = max(row["end_ms"] for row in rows)
@@ -603,6 +835,41 @@ def compute_rhythm(items: list) -> dict:
         if running_end is None or row["end_ms"] > running_end:
             running_end = row["end_ms"]
             running_index = row["index"]
+    for minute in minutes:
+        # Rate is what actually starts inside the minute bucket. A partial
+        # last minute therefore understates rather than inventing pace from
+        # a few seconds of evidence.
+        minute["chars_per_minute"] = float(minute["char_count"])
+        minute["cues_per_minute"] = float(minute["cue_count"])
+    alerts = []
+    if thresholds is not None:
+        rules = (
+            ("chars_per_minute", thresholds.max_chars_per_minute_warning,
+             thresholds.max_chars_per_minute_error, "caracteres/min"),
+            ("cues_per_minute", thresholds.max_cues_per_minute_warning,
+             thresholds.max_cues_per_minute_error, "legendas/min"),
+        )
+        for minute in minutes:
+            for key, warning, error, label in rules:
+                value = minute[key]
+                if error is not None and value > error:
+                    severity, limit = "error", error
+                elif warning is not None and value > warning:
+                    severity, limit = "warning", warning
+                else:
+                    continue
+                alerts.append({
+                    "code": "rhythm_too_high",
+                    "severity": severity,
+                    "minute": minute["minute"],
+                    "metric": key,
+                    "value": value,
+                    "limit": limit,
+                    "message": (
+                        f"ritmo de {value:.0f} {label} no minuto "
+                        f"{minute['minute']}, acima do limite de {limit:.0f}"
+                    ),
+                })
     busiest = max(minutes, key=lambda m: (m["char_count"], m["cue_count"], -m["minute"]))
     span_minutes = span_ms / 60_000
     return {
@@ -620,10 +887,11 @@ def compute_rhythm(items: list) -> dict:
         },
         "longest_silence": longest,
         "minutes": minutes,
+        "alerts": alerts,
     }
 
 
-def summarize(reports: list[CueReport]) -> dict:
+def summarize(reports: list[CueReport], thresholds: Thresholds | None = None) -> dict:
     counts = {"ok": 0, "warning": 0, "error": 0}
     for report in reports:
         counts[report.status] += 1
@@ -652,12 +920,16 @@ def summarize(reports: list[CueReport]) -> dict:
         }
         for report in ranked[:3]
     ]
+    rhythm = compute_rhythm(reports, thresholds)
+    for alert in rhythm["alerts"]:
+        if SEVERITY_ORDER[alert["severity"]] > SEVERITY_ORDER[overall]:
+            overall = alert["severity"]
     return {
         "total_cues": len(reports),
         "counts": counts,
         "status": overall,
         "worst_cues": worst_cues,
-        "rhythm": compute_rhythm(reports),
+        "rhythm": rhythm,
     }
 
 
@@ -671,7 +943,7 @@ def build_report(source: str, fmt: str, reports: list[CueReport],
         "source": source,
         "format": fmt,
         "thresholds": asdict(thresholds or Thresholds()),
-        "summary": summarize(reports),
+        "summary": summarize(reports, thresholds),
         "cues": [asdict(r) for r in reports],
     }
 
@@ -692,9 +964,9 @@ def build_batch_report(files: list[dict], thresholds: Thresholds | None = None,
         file_counts[summary["status"]] += 1
     if file_counts["unreadable"]:
         status = "unreadable"
-    elif counts["error"]:
+    elif counts["error"] or file_counts["error"]:
         status = "error"
-    elif counts["warning"]:
+    elif counts["warning"] or file_counts["warning"]:
         status = "warning"
     else:
         status = "ok"
@@ -862,6 +1134,95 @@ def _align_cues(source: list[Cue], reference: list[Cue]) -> list[tuple[int, int]
     return pairs
 
 
+def _fit_drift(pairs: list[dict]) -> dict:
+    """Robust affine model of start offset over reference time.
+
+    offset(t) = intercept + slope * t, fitted by least squares with two
+    rounds of outlier rejection (residual beyond 3x the median absolute
+    residual, floor 250 ms), so one badly aligned cue does not bend the
+    correction for the whole file. ``scale_factor`` is the multiplier that
+    maps source time back to reference time: t_ref = (t_src - intercept)
+    / (1 + slope). A slope of 0.001 means the source runs 60 ms/min late.
+    """
+    empty = {
+        "intercept_ms": 0, "slope": 0.0, "scale_factor": 1.0,
+        "residual_p95_ms": 0, "pairs_used": 0, "pairs_rejected": 0,
+        "correctable": False,
+    }
+    if len(pairs) < 3:
+        return empty
+    points = [
+        (pair["reference_start_ms"], float(pair["start_offset_ms"]))
+        for pair in pairs
+    ]
+    used = list(range(len(points)))
+    intercept = slope = 0.0
+    for _ in range(3):
+        xs = [points[i][0] for i in used]
+        ys = [points[i][1] for i in used]
+        mean_x, mean_y = statistics.fmean(xs), statistics.fmean(ys)
+        denominator = sum((x - mean_x) ** 2 for x in xs)
+        if denominator <= 0:
+            return empty
+        slope = sum(
+            (x - mean_x) * (y - mean_y) for x, y in zip(xs, ys)
+        ) / denominator
+        intercept = mean_y - slope * mean_x
+        residuals = [
+            abs(y - (intercept + slope * x)) for x, y in points
+        ]
+        kept = [residuals[i] for i in used]
+        limit = max(250.0, 3 * statistics.median(kept))
+        new_used = [i for i in range(len(points)) if residuals[i] <= limit]
+        if len(new_used) < 3 or new_used == used:
+            break
+        used = new_used
+    residuals = sorted(
+        abs(points[i][1] - (intercept + slope * points[i][0])) for i in used
+    )
+    p95 = residuals[min(len(residuals) - 1, math.ceil(0.95 * len(residuals)) - 1)]
+    return {
+        "intercept_ms": round(intercept),
+        "slope": round(slope, 8),
+        "scale_factor": round(1 / (1 + slope), 8) if slope > -1 else 0.0,
+        "residual_p95_ms": round(p95),
+        "pairs_used": len(used),
+        "pairs_rejected": len(points) - len(used),
+        # Beyond 10% the "drift" is not a frame-rate mismatch; scaling
+        # would mangle durations, so the correction refuses.
+        "correctable": abs(slope) <= 0.1,
+    }
+
+
+def apply_drift_correction(
+    cues: list[Cue], drift: dict
+) -> tuple[list[Cue], list[str]]:
+    """Map source times back through the fitted affine drift model."""
+    if not drift.get("correctable"):
+        return list(cues), [
+            "correção de deriva não aplicada: modelo fora da faixa segura "
+            "(é preciso pelo menos 3 pares e deriva de até 10%)"
+        ]
+    intercept = drift["intercept_ms"]
+    scale = drift["scale_factor"]
+    corrected = [
+        replace(
+            cue,
+            start_ms=max(0, round((cue.start_ms - intercept) * scale)),
+            end_ms=max(0, round((cue.end_ms - intercept) * scale)),
+        )
+        for cue in cues
+    ]
+    notes = [
+        f"deriva corrigida por escala de tempo: fator {scale:.6f}, "
+        f"deslocamento inicial {-intercept:+d} ms "
+        f"({drift['pairs_used']} pares usados, "
+        f"{drift['pairs_rejected']} descartados, "
+        f"resíduo p95 {drift['residual_p95_ms']} ms)"
+    ]
+    return corrected, notes
+
+
 def compare_captions(
     source: list[Cue],
     reference: list[Cue],
@@ -982,6 +1343,7 @@ def compare_captions(
             "max_abs_start_offset_ms": max(abs_sorted, default=0),
             "drift_ms_per_minute": drift_ms_per_minute,
             "suggested_shift_ms": -median_offset if pairs else 0,
+            "drift_model": _fit_drift(pairs),
             "systematic_shift": bool(pairs) and abs(median_offset) > tolerance_ms,
         },
         "pairs": pairs,
@@ -1022,6 +1384,58 @@ def build_compare_report(
     }
 
 
+def build_compare_batch_report(entries: list[dict]) -> dict:
+    """Aggregate folder-vs-folder comparison entries.
+
+    Each entry carries ``relative_path`` and either a ``compare`` report,
+    an ``error`` (unreadable side) or ``missing`` ("source"/"reference")
+    when the counterpart file does not exist.
+    """
+    counts = {"ok": 0, "warning": 0, "error": 0}
+    matched = only_source = only_reference = 0
+    file_counts = {"ok": 0, "warning": 0, "error": 0,
+                   "missing": 0, "unreadable": 0}
+    for entry in entries:
+        if entry.get("error"):
+            entry["status"] = "unreadable"
+            file_counts["unreadable"] += 1
+        elif entry.get("missing"):
+            entry["status"] = "missing"
+            file_counts["missing"] += 1
+        else:
+            summary = entry["compare"]["summary"]
+            entry["status"] = summary["status"]
+            file_counts[summary["status"]] += 1
+            matched += summary["matched_pairs"]
+            only_source += summary["only_in_source"]
+            only_reference += summary["only_in_reference"]
+            for status in counts:
+                counts[status] += summary["counts"][status]
+    if file_counts["unreadable"]:
+        status = "unreadable"
+    elif counts["error"] or file_counts["missing"] or only_source or only_reference:
+        status = "error"
+    elif counts["warning"]:
+        status = "warning"
+    else:
+        status = "ok"
+    return {
+        "tool": "CaptionQC",
+        "version": __version__,
+        "mode": "compare_batch",
+        "summary": {
+            "status": status,
+            "files": len(entries),
+            "file_counts": file_counts,
+            "matched_pairs": matched,
+            "counts": counts,
+            "only_in_source": only_source,
+            "only_in_reference": only_reference,
+        },
+        "entries": entries,
+    }
+
+
 def render_json(report: dict) -> str:
     return json.dumps(report, ensure_ascii=False, indent=2) + "\n"
 
@@ -1048,6 +1462,7 @@ _RULE_DESCRIPTIONS = {
     "sync_offset": "Legenda dessincronizada em relação à referência.",
     "duration_mismatch": "Duração muito diferente da legenda de referência.",
     "unmatched_cue": "Legenda sem correspondente no outro arquivo.",
+    "rhythm_too_high": "Ritmo de leitura por minuto acima do limite configurado.",
 }
 
 
@@ -1055,6 +1470,8 @@ def render_sarif(report: dict) -> str:
     """Render findings as SARIF 2.1.0 for code-scanning tools and CI."""
     if report.get("mode") == "compare":
         return _render_compare_sarif(report)
+    if report.get("mode") == "compare_batch":
+        return _render_compare_batch_sarif(report)
     files = report.get("files") or [report]
     codes: list[str] = []
     results = []
@@ -1080,6 +1497,30 @@ def render_sarif(report: dict) -> str:
                 "properties": {"format": item.get("format", "")},
             })
             continue
+        for alert in item.get("summary", {}).get("rhythm", {}).get("alerts", []):
+            code = alert["code"]
+            if code not in codes:
+                codes.append(code)
+            fingerprint = hashlib.sha256(
+                f"{source}\0{code}\0{alert['minute']}\0{alert['metric']}".encode()
+            ).hexdigest()
+            results.append({
+                "ruleId": code,
+                "level": alert["severity"],
+                "message": {"text": alert["message"]},
+                "locations": [{
+                    "physicalLocation": {
+                        "artifactLocation": {"uri": source},
+                    },
+                }],
+                "partialFingerprints": {"captionqc/v1": fingerprint},
+                "properties": {
+                    "minute": alert["minute"],
+                    "metric": alert["metric"],
+                    "value": alert["value"],
+                    "limit": alert["limit"],
+                },
+            })
         for cue in item["cues"]:
             for issue in cue["issues"]:
                 code = issue["code"]
@@ -1264,6 +1705,178 @@ def _render_compare_csv(report: dict) -> str:
     return output.getvalue()
 
 
+def _render_compare_batch_csv(report: dict) -> str:
+    output = io.StringIO(newline="")
+    writer = csv.writer(output)
+    writer.writerow([
+        "relative_path", "status", "source", "reference", "source_cue",
+        "reference_cue", "start_offset_ms", "end_offset_ms",
+        "text_similarity", "pair_status", "issue_codes", "issues",
+        "source_text", "reference_text", "file_error",
+    ])
+    for entry in report["entries"]:
+        rel = entry["relative_path"]
+        if entry.get("error") or entry.get("missing"):
+            detail = entry.get("error") or (
+                f"sem correspondente na {entry['missing']}"
+            )
+            writer.writerow([rel, entry["status"]] + [""] * 12 + [detail])
+            continue
+        compare = entry["compare"]
+        for pair in compare["pairs"]:
+            writer.writerow([
+                rel, entry["status"], compare["source"],
+                compare["reference"], pair["source_index"],
+                pair["reference_index"], pair["start_offset_ms"],
+                pair["end_offset_ms"], pair["text_similarity"],
+                pair["status"],
+                ";".join(i["code"] for i in pair["issues"]),
+                " | ".join(i["message"] for i in pair["issues"]),
+                pair["source_text"], pair["reference_text"], "",
+            ])
+        for key, label in (("only_in_source", "only_in_source"),
+                           ("only_in_reference", "only_in_reference")):
+            for cue in compare[key]:
+                writer.writerow([
+                    rel, entry["status"], compare["source"],
+                    compare["reference"],
+                    cue["index"] if key == "only_in_source" else "",
+                    cue["index"] if key == "only_in_reference" else "",
+                    "", "", "", label, "unmatched_cue",
+                    "legenda sem correspondente",
+                    cue["text"] if key == "only_in_source" else "",
+                    cue["text"] if key == "only_in_reference" else "",
+                    "",
+                ])
+    return output.getvalue()
+
+
+def _render_compare_batch_sarif(report: dict) -> str:
+    rules: dict[str, dict] = {}
+    results = []
+    for entry in report["entries"]:
+        if entry.get("compare"):
+            single = json.loads(_render_compare_sarif(entry["compare"]))
+            run = single["runs"][0]
+            for rule in run["tool"]["driver"]["rules"]:
+                rules.setdefault(rule["id"], rule)
+            for result in run["results"]:
+                result.setdefault("properties", {})["relativePath"] = (
+                    entry["relative_path"]
+                )
+                results.append(result)
+        else:
+            code = "unreadable_file" if entry.get("error") else "unmatched_cue"
+            rules.setdefault(code, {
+                "id": code,
+                "name": "".join(part.title() for part in code.split("_")),
+                "shortDescription": {"text": _RULE_DESCRIPTIONS.get(code, code)},
+                "fullDescription": {"text": _RULE_DESCRIPTIONS.get(code, code)},
+            })
+            detail = entry.get("error") or (
+                f"arquivo sem correspondente na {entry['missing']}"
+            )
+            fingerprint = hashlib.sha256(
+                f"{entry['relative_path']}\0{code}\0{detail}".encode()
+            ).hexdigest()
+            results.append({
+                "ruleId": code,
+                "level": "error",
+                "message": {"text": f"{entry['relative_path']}: {detail}"},
+                "locations": [{
+                    "physicalLocation": {
+                        "artifactLocation": {"uri": entry["relative_path"]},
+                    },
+                }],
+                "partialFingerprints": {"captionqc/v1": fingerprint},
+                "properties": {"relativePath": entry["relative_path"]},
+            })
+    sarif = {
+        "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
+        "version": "2.1.0",
+        "runs": [{
+            "tool": {"driver": {
+                "name": "CaptionQC",
+                "version": __version__,
+                "informationUri": "https://github.com/MuriloRip/captionqc",
+                "rules": list(rules.values()),
+            }},
+            "results": results,
+            "properties": {"mode": "compare_batch", "summary": report["summary"]},
+        }],
+    }
+    return json.dumps(sarif, ensure_ascii=False, indent=2) + "\n"
+
+
+def _render_compare_batch_html(report: dict) -> str:
+    summary = report["summary"]
+    rows = []
+    sections = []
+    for entry in report["entries"]:
+        compare = entry.get("compare")
+        if compare:
+            item = compare["summary"]
+            detail = (
+                f"{item['matched_pairs']} pares · mediana "
+                f"{item['median_start_offset_ms']:+d} ms · deriva "
+                f"{item['drift_ms_per_minute']:+.1f} ms/min"
+            )
+            body = _render_compare_html(compare)
+            sections.append(
+                f"<h2>{html.escape(entry['relative_path'])}</h2>"
+                + body[body.index("<p>Origem:"):body.rindex("</body>")]
+            )
+        else:
+            detail = html.escape(
+                entry.get("error")
+                or f"sem correspondente na {entry.get('missing', '')}"
+            )
+            sections.append(
+                f"<h2>{html.escape(entry['relative_path'])}</h2>"
+                f"<p class=\"status-error\">{detail}</p>"
+            )
+        rows.append(
+            "<tr>"
+            f"<td>{html.escape(entry['relative_path'])}</td>"
+            f"<td class=\"status-{entry['status']}\">{entry['status']}</td>"
+            f"<td>{detail}</td></tr>"
+        )
+    return f"""<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>CaptionQC — comparação em lote</title>
+<style>
+body {{ font-family: system-ui, sans-serif; margin: 2rem; color: #1a1a1a; }}
+table {{ border-collapse: collapse; width: 100%; font-size: 0.9rem; margin-bottom: 2rem; }}
+th, td {{ border: 1px solid #ccc; padding: 0.4rem 0.6rem; text-align: left; vertical-align: top; }}
+th {{ background: #f0f0f0; }}
+.status-ok {{ color: #137333; font-weight: 600; }}
+.status-warning {{ color: #b06000; font-weight: 600; }}
+.status-error, .status-missing, .status-unreadable {{ color: #b3261e; font-weight: 600; }}
+.bar {{ background: #2563eb; height: 0.8rem; min-width: 2px; }}
+</style>
+</head>
+<body>
+<h1>CaptionQC — comparação de sincronia em lote</h1>
+<p>Arquivos: {summary['files']} · Pares: {summary['matched_pairs']} ·
+ok: {summary['counts']['ok']} · alertas: {summary['counts']['warning']} ·
+erros: {summary['counts']['error']} ·
+sem correspondente: {summary['file_counts']['missing']} ·
+ilegíveis: {summary['file_counts']['unreadable']} ·
+Resultado geral: {summary['status']}</p>
+<table>
+<thead><tr><th>Arquivo</th><th>Resultado</th><th>Resumo</th></tr></thead>
+<tbody>
+{chr(10).join(rows)}
+</tbody>
+</table>
+{chr(10).join(sections)}
+</body>
+</html>
+"""
+
+
 def render_rhythm_csv(report: dict) -> str:
     """One row per minute, for a single file, a batch or a comparison."""
     output = io.StringIO(newline="")
@@ -1278,6 +1891,15 @@ def render_rhythm_csv(report: dict) -> str:
             (report["source"], report["rhythm"]["source"]),
             (report["reference"], report["rhythm"]["reference"]),
         ]
+    elif report.get("mode") == "compare_batch":
+        series = []
+        for entry in report["entries"]:
+            compare = entry.get("compare")
+            if compare:
+                series.append((compare["source"], compare["rhythm"]["source"]))
+                series.append(
+                    (compare["reference"], compare["rhythm"]["reference"])
+                )
     elif report.get("files"):
         series = [
             (item["source"], item["summary"]["rhythm"])
@@ -1303,6 +1925,8 @@ def render_csv(report: dict) -> str:
     """One row per cue; batch reports add one row per unreadable file."""
     if report.get("mode") == "compare":
         return _render_compare_csv(report)
+    if report.get("mode") == "compare_batch":
+        return _render_compare_batch_csv(report)
     output = io.StringIO(newline="")
     writer = csv.writer(output)
     writer.writerow([
@@ -1320,6 +1944,30 @@ def render_csv(report: dict) -> str:
                 item["error"], "", "",
             ])
             continue
+        for alert in item.get("summary", {}).get("rhythm", {}).get("alerts", []):
+            code = alert["code"]
+            if code not in codes:
+                codes.append(code)
+            fingerprint = hashlib.sha256(
+                f"{source}\0{code}\0{alert['minute']}\0{alert['metric']}".encode()
+            ).hexdigest()
+            results.append({
+                "ruleId": code,
+                "level": alert["severity"],
+                "message": {"text": alert["message"]},
+                "locations": [{
+                    "physicalLocation": {
+                        "artifactLocation": {"uri": source},
+                    },
+                }],
+                "partialFingerprints": {"captionqc/v1": fingerprint},
+                "properties": {
+                    "minute": alert["minute"],
+                    "metric": alert["metric"],
+                    "value": alert["value"],
+                    "limit": alert["limit"],
+                },
+            })
         for cue in item["cues"]:
             writer.writerow([
                 item.get("source", ""),
@@ -1370,9 +2018,14 @@ def _rhythm_html(rhythm: dict) -> str:
             f"<td>{minute['coverage_ratio'] * 100:.0f}%</td><td>{avg}</td>"
             f"<td><div class=\"bar\" style=\"width:{width}%\"></div></td></tr>"
         )
+    alerts_html = "".join(
+        f"<p class=\"status-{a['severity']}\">[{a['severity']}] "
+        f"{html.escape(a['message'])}</p>"
+        for a in rhythm.get("alerts", [])
+    )
     return (
-        "<h2>Ritmo por minuto</h2>"
-        f"<p>{rhythm['cues_per_minute']:.1f} legendas/min · "
+        "<h2>Ritmo por minuto</h2>" + alerts_html
+        + f"<p>{rhythm['cues_per_minute']:.1f} legendas/min · "
         f"{rhythm['chars_per_minute']:.0f} caracteres/min · "
         f"fala em {rhythm['coverage_ratio'] * 100:.0f}% do trecho · "
         f"minuto mais cheio: {busiest.get('minute', '—')} "
@@ -1475,6 +2128,8 @@ deriva: {summary['drift_ms_per_minute']:+.1f} ms/min. {shift_note}</p>
 def render_html(report: dict) -> str:
     if report.get("mode") == "compare":
         return _render_compare_html(report)
+    if report.get("mode") == "compare_batch":
+        return _render_compare_batch_html(report)
     if "files" in report:
         return _render_batch_html(report)
     summary = report["summary"]
@@ -1718,12 +2373,9 @@ def _split_candidate(cue: Cue, thresholds: Thresholds) -> tuple[Cue, Cue] | None
     second_start = split_end + thresholds.min_gap_ms
     second_identifier = f"{cue.identifier}-2" if cue.identifier else None
     return (
-        Cue(cue.index, cue.start_ms, split_end, left_lines,
-            cue.identifier, cue.settings, cue.style, cue.speaker,
-            cue.ass_format, cue.ass_fields),
-        Cue(cue.index, second_start, cue.end_ms, right_lines,
-            second_identifier, cue.settings, cue.style, cue.speaker,
-            cue.ass_format, cue.ass_fields),
+        replace(cue, end_ms=split_end, lines=left_lines),
+        replace(cue, start_ms=second_start, lines=right_lines,
+                identifier=second_identifier),
     )
 
 def apply_safe_fixes(
@@ -1747,10 +2399,7 @@ def apply_safe_fixes(
     t = thresholds or Thresholds()
     notes: list[str] = []
     fixed = [
-        Cue(c.index, c.start_ms, c.end_ms, normalize_spacing(c.lines),
-            c.identifier, c.settings, c.style, c.speaker,
-            c.ass_format, c.ass_fields)
-        for c in cues
+        replace(c, lines=normalize_spacing(c.lines)) for c in cues
     ]
     if any(f.lines != c.lines for f, c in zip(fixed, cues)):
         notes.append("espaçamento normalizado")
@@ -1845,6 +2494,12 @@ def _render_ass(cues: list[Cue], fmt: str) -> str:
             "&H64000000,0,0,0,0,100,100,0,0,1,2,0,2,10,10,10,1"
             for name in styles
         ]
+    preamble = next(
+        (cue.ass_preamble for cue in cues if cue.ass_preamble), ()
+    )
+    trailer = next((cue.ass_trailer for cue in cues if cue.ass_trailer), ())
+    if preamble:
+        header = list(preamble)
     lines = [*header, "", "[Events]", f"Format: {', '.join(fields)}"]
     for cue in cues:
         original = {
@@ -1871,12 +2526,56 @@ def _render_ass(cues: list[Cue], fmt: str) -> str:
             else:
                 values.append("")
         lines.append("Dialogue: " + ",".join(values))
+    if trailer:
+        lines.extend(["", *trailer])
     return "\n".join(lines) + "\n"
+
+
+def _render_sbv(cues: list[Cue]) -> str:
+    blocks = [
+        "\n".join([
+            f"{format_timestamp(cue.start_ms, 'sbv')},"
+            f"{format_timestamp(cue.end_ms, 'sbv')}",
+            *cue.lines,
+        ])
+        for cue in cues
+    ]
+    return "\n\n".join(blocks) + "\n"
+
+
+def _render_ttml(cues: list[Cue]) -> str:
+    """Regenerate plain TTML; style/region names ride along as attributes."""
+    rows = []
+    for cue in cues:
+        attrs = [
+            f'begin="{format_timestamp(cue.start_ms, "vtt")}"',
+            f'end="{format_timestamp(cue.end_ms, "vtt")}"',
+        ]
+        if cue.identifier:
+            attrs.append(f'xml:id="{html.escape(cue.identifier, quote=True)}"')
+        if cue.style:
+            attrs.append(f'style="{html.escape(cue.style, quote=True)}"')
+        if cue.speaker:
+            attrs.append(f'region="{html.escape(cue.speaker, quote=True)}"')
+        text = "<br/>".join(html.escape(line) for line in cue.lines)
+        rows.append(f"      <p {' '.join(attrs)}>{text}</p>")
+    return (
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        '<tt xmlns="http://www.w3.org/ns/ttml" '
+        'xmlns:tts="http://www.w3.org/ns/ttml#styling" xml:lang="pt-BR">\n'
+        "  <body>\n    <div>\n"
+        + "\n".join(rows)
+        + "\n    </div>\n  </body>\n</tt>\n"
+    )
 
 
 def render_captions(cues: list[Cue], fmt: str) -> str:
     if fmt in ("ass", "ssa"):
         return _render_ass(cues, fmt)
+    if fmt == "sbv":
+        return _render_sbv(cues)
+    if fmt == "ttml":
+        return _render_ttml(cues)
     blocks = []
     if fmt == "vtt":
         blocks.append("WEBVTT")

@@ -1,6 +1,6 @@
 {
   "tool": "CaptionQC",
-  "version": "4.0.0",
+  "version": "5.0.0",
   "profile": "padrao",
   "source": "demo.srt",
   "format": "srt",
@@ -14,7 +14,11 @@
     "max_lines_error": 3,
     "max_chars_per_line": 42,
     "max_chars_per_line_error": 50,
-    "min_gap_ms": 80
+    "min_gap_ms": 80,
+    "max_chars_per_minute_warning": null,
+    "max_chars_per_minute_error": null,
+    "max_cues_per_minute_warning": null,
+    "max_cues_per_minute_error": null
   },
   "summary": {
     "total_cues": 6,
@@ -94,9 +98,12 @@
           "avg_cps": 17.91,
           "max_cps": 69.0,
           "warning_count": 1,
-          "error_count": 2
+          "error_count": 2,
+          "chars_per_minute": 250.0,
+          "cues_per_minute": 6.0
         }
-      ]
+      ],
+      "alerts": []
     }
   },
   "cues": [

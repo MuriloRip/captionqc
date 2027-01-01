@@ -54,12 +54,13 @@ def fluxo() -> None:
     box(d, (60, 210, 400, 430), (255, 255, 255), BORDER)
     d.text((92, 242), "Legenda", font=font(SANS_BOLD, 34), fill=INK)
     d.text((92, 308), "SRT · VTT · ASS · SSA", font=font(SANS, 25), fill=MUTED)
-    d.text((92, 348), "arquivo único ou pasta", font=font(SANS, 25), fill=MUTED)
+    d.text((92, 348), "TTML · DFXP · SBV", font=font(SANS, 25), fill=MUTED)
+    d.text((92, 388), "arquivo único ou pasta", font=font(SANS, 25), fill=MUTED)
     box(d, (500, 210, 900, 430), DARK, DARK)
     d.text((536, 242), "CaptionQC", font=font(SANS_BOLD, 34), fill=(255, 255, 255))
     d.text((536, 308), "CPS · duração · linhas", font=font(SANS, 25), fill=(203, 213, 225))
     d.text((536, 348), "sobreposição · intervalo", font=font(SANS, 25), fill=(203, 213, 225))
-    d.text((536, 388), "ritmo · sincronia --compare", font=font(SANS, 25), fill=(203, 213, 225))
+    d.text((536, 388), "ritmo · sincronia · deriva", font=font(SANS, 25), fill=(203, 213, 225))
     box(d, (1000, 180, 1500, 330), (255, 255, 255), BORDER)
     d.text((1036, 208), "Relatórios", font=font(SANS_BOLD, 32), fill=INK)
     d.text((1036, 262), "terminal · JSON · HTML", font=font(SANS, 25), fill=MUTED)
@@ -67,7 +68,7 @@ def fluxo() -> None:
     box(d, (1000, 360, 1500, 510), GREEN_BG, GREEN_BORDER)
     d.text((1036, 386), "Correção segura (opcional)", font=font(SANS_BOLD, 30), fill=INK)
     d.text((1036, 438), "ordenar · espaçamento · sobreposição", font=font(SANS, 24), fill=MUTED)
-    d.text((1036, 472), "dividir longa · deslocar p/ sincronia", font=font(SANS, 24), fill=MUTED)
+    d.text((1036, 472), "dividir longa · escalar deriva", font=font(SANS, 24), fill=MUTED)
     arrow(d, (408, 320), (492, 320))
     arrow(d, (908, 290), (992, 262))
     arrow(d, (908, 360), (992, 428))
@@ -225,9 +226,51 @@ def comparacao() -> None:
            "A fala #9 só existe na origem.",
            font=font(SANS, 24), fill=INK)
     d.text((56, 744),
-           "captionqc dessincronizada.srt --compare referencia.srt --fix alinhada.srt",
+           "captionqc dessincronizada.srt --compare referencia.srt --fix alinhada.srt --fix-drift",
            font=font(MONO, 23), fill=MUTED)
     img.save(ASSETS / "comparacao.png")
+
+
+def comparacao_lote() -> None:
+    report = json.loads(
+        (ROOT / "demo" / "v5-compare-batch.json").read_text(encoding="utf-8")
+    )
+    summary = report["summary"]
+    img = Image.new("RGB", (1560, 760), (255, 255, 255))
+    d = ImageDraw.Draw(img)
+    d.text((56, 44), "CaptionQC — comparação em lote (pasta contra pasta)",
+           font=font(SANS_BOLD, 36), fill=INK)
+    d.text((56, 102),
+           f"Arquivos: {summary['files']} · pares: {summary['matched_pairs']} · "
+           f"alertas: {summary['counts']['warning']} · erros: {summary['counts']['error']} · "
+           f"sem correspondente: {summary['file_counts']['missing']}",
+           font=font(SANS, 24), fill=MUTED)
+    colors = {"ok": GREEN, "warning": AMBER, "error": RED,
+              "missing": RED, "unreadable": RED}
+    y = 180
+    for entry in report["entries"]:
+        compare = entry.get("compare")
+        if compare:
+            item = compare["summary"]
+            detail = (
+                f"{item['matched_pairs']} pares · mediana "
+                f"{item['median_start_offset_ms']:+d} ms · deriva "
+                f"{item['drift_ms_per_minute']:+.1f} ms/min"
+            )
+        else:
+            detail = f"sem correspondente na {entry.get('missing', '')}"
+        box(d, (56, y, 1504, y + 92), (255, 255, 255), BORDER, radius=14)
+        d.ellipse((84, y + 30, 116, y + 62), fill=colors[entry["status"]])
+        d.text((140, y + 16), entry["relative_path"],
+               font=font(SANS_BOLD, 27), fill=INK)
+        d.text((140, y + 52),
+               f"{entry['status']} · {detail}",
+               font=font(SANS, 23), fill=MUTED)
+        y += 112
+    d.text((56, y + 18),
+           "captionqc origem/ --compare-dir referencia/ --fix-dir alinhadas/ --fix-drift",
+           font=font(MONO, 23), fill=MUTED)
+    img.save(ASSETS / "comparacao-lote.png")
 
 
 if __name__ == "__main__":
@@ -236,4 +279,5 @@ if __name__ == "__main__":
     terminal()
     relatorio()
     comparacao()
+    comparacao_lote()
     print("imagens geradas em", ASSETS)

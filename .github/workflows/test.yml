@@ -83,3 +83,47 @@ jobs:
           test "$code" -eq 1
           python -c "import json; data=json.load(open('/tmp/comparacao.json')); assert data['mode'] == 'compare'; assert data['summary']['matched_pairs'] == 8; assert data['summary']['only_in_source'] == 1"
           grep -q "00:00:01,400" /tmp/dessincronizada.fixed.srt
+      - name: Run drift correction demo
+        shell: bash
+        run: |
+          set +e
+          captionqc examples/dessincronizada.srt --compare examples/referencia.srt --fix /tmp/drift-fixed.srt --fix-drift
+          code=$?
+          set -e
+          test "$code" -eq 1
+          grep -q "00:00:02,000" /tmp/drift-fixed.srt
+      - name: Run TTML and SBV demos
+        shell: bash
+        run: |
+          set +e
+          captionqc examples/demo.ttml --json /tmp/ttml.json --fix /tmp/demo.fixed.ttml
+          code_ttml=$?
+          captionqc examples/demo.sbv --json /tmp/sbv.json --fix /tmp/demo.fixed.sbv
+          code_sbv=$?
+          set -e
+          test "$code_ttml" -eq 1
+          test "$code_sbv" -eq 1
+          grep -q "Capítulo 1" /tmp/demo.fixed.ttml
+          grep -q "0:00:05.500,0:00:08.000" /tmp/demo.fixed.sbv
+          set +e
+          captionqc examples/demo.ass --fix /tmp/demo.fixed.ass
+          set -e
+          grep -q "Georgia" /tmp/demo.fixed.ass
+      - name: Run compare batch demo
+        shell: bash
+        run: |
+          set +e
+          captionqc examples/comparacao/origem --compare-dir examples/comparacao/referencia --json /tmp/lote-comparacao.json --csv /tmp/lote-comparacao.csv --fix-dir /tmp/alinhadas --fix-drift
+          code=$?
+          set -e
+          test "$code" -eq 1
+          python -c "import json; data=json.load(open('/tmp/lote-comparacao.json')); assert data['mode'] == 'compare_batch'; assert data['summary']['file_counts']['missing'] == 2"
+          test -s /tmp/alinhadas/aula-01.srt
+          test -s /tmp/alinhadas/aula-02.vtt
+      - name: Run rhythm alert demo
+        shell: bash
+        run: |
+          set +e
+          captionqc examples/demo.srt --max-chars-per-minute 200 --json /tmp/ritmo-alerta.json
+          set -e
+          python -c "import json; data=json.load(open('/tmp/ritmo-alerta.json')); assert data['summary']['rhythm']['alerts']"
