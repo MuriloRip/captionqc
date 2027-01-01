@@ -418,8 +418,8 @@ class TestRhythmAlerts(unittest.TestCase):
 
 
 class TestVersion(unittest.TestCase):
-    def test_version_is_5(self):
-        self.assertEqual(__version__, "5.0.0")
+    def test_version_is_at_least_5(self):
+        self.assertGreaterEqual(int(__version__.split(".")[0]), 5)
 
 
 if __name__ == "__main__":

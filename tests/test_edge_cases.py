@@ -24,11 +24,11 @@ from captionqc.core import (
 class TestVersionAndThresholds(unittest.TestCase):
     def test_version_is_3_0_0_everywhere(self):
         root = Path(__file__).resolve().parents[1]
-        self.assertEqual(__version__, "5.0.0")
-        self.assertIn('version = "5.0.0"', (root / "pyproject.toml").read_text())
+        self.assertRegex(__version__, r"^\d+\.\d+\.\d+$")
+        self.assertIn(f'version = "{__version__}"', (root / "pyproject.toml").read_text())
         self.assertIn("## [4.0.0]", (root / "CHANGELOG.md").read_text())
         report = build_report("x.srt", "srt", check_cues([Cue(1, 0, 2000, ["Ok."])]))
-        self.assertEqual(report["version"], "5.0.0")
+        self.assertEqual(report["version"], __version__)
 
     def test_invalid_threshold_relationships_are_rejected(self):
         with self.assertRaises(ValueError):

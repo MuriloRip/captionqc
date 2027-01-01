@@ -1,0 +1,47 @@
+1
+00:00:02,400 --> 00:00:04,900
+Abertura da aula de hoje.
+
+2
+00:00:32,400 --> 00:00:34,900
+Revisando o capítulo anterior.
+
+3
+00:01:02,400 --> 00:01:04,900
+Primeiro exemplo na tela.
+
+4
+00:01:32,400 --> 00:01:34,900
+Pergunta da turma.
+
+5
+00:02:02,400 --> 00:02:04,900
+Resposta com calma.
+
+6
+00:02:32,400 --> 00:02:34,900
+Resumo da primeira parte.
+
+7
+00:02:57,400 --> 00:02:59,900
+Voltando do intervalo.
+
+8
+00:03:27,400 --> 00:03:29,900
+Segundo exemplo na tela.
+
+9
+00:03:57,400 --> 00:03:59,900
+Detalhe importante aqui.
+
+10
+00:04:27,400 --> 00:04:29,900
+Exercício para casa.
+
+11
+00:04:57,400 --> 00:04:59,900
+Dúvida final da turma.
+
+12
+00:05:27,400 --> 00:05:29,900
+Encerramento da aula.

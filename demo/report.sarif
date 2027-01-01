@@ -6,7 +6,7 @@
       "tool": {
         "driver": {
           "name": "CaptionQC",
-          "version": "4.0.0",
+          "version": "6.0.0",
           "informationUri": "https://github.com/MuriloRip/captionqc",
           "rules": [
             {
@@ -66,6 +66,7 @@
                   "uri": "demo.srt"
                 },
                 "region": {
+                  "startLine": 7,
                   "snippet": {
                     "text": "Esta frase é longa demais para ser lida em apenas um segundo de tela."
                   }
@@ -100,6 +101,7 @@
                   "uri": "demo.srt"
                 },
                 "region": {
+                  "startLine": 7,
                   "snippet": {
                     "text": "Esta frase é longa demais para ser lida em apenas um segundo de tela."
                   }
@@ -134,6 +136,7 @@
                   "uri": "demo.srt"
                 },
                 "region": {
+                  "startLine": 11,
                   "snippet": {
                     "text": "Esta legenda sobrepõe a próxima."
                   }
@@ -168,6 +171,7 @@
                   "uri": "demo.srt"
                 },
                 "region": {
+                  "startLine": 15,
                   "snippet": {
                     "text": "E esta começa antes da anterior terminar."
                   }
@@ -270,9 +274,12 @@
                 "avg_cps": 17.91,
                 "max_cps": 69.0,
                 "warning_count": 1,
-                "error_count": 2
+                "error_count": 2,
+                "chars_per_minute": 250.0,
+                "cues_per_minute": 6.0
               }
-            ]
+            ],
+            "alerts": []
           }
         }
       }

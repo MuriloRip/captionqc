@@ -337,9 +337,9 @@ class TestRhythm(unittest.TestCase):
 
 class TestVersion(unittest.TestCase):
     def test_version_is_4(self):
-        self.assertEqual(__version__, "5.0.0")
+        self.assertRegex(__version__, r"^\d+\.\d+\.\d+$")
         root = Path(__file__).resolve().parents[1]
-        self.assertIn('version = "5.0.0"', (root / "pyproject.toml").read_text())
+        self.assertIn(f'version = "{__version__}"', (root / "pyproject.toml").read_text())
         self.assertIn("## [4.0.0]", (root / "CHANGELOG.md").read_text())
 
 

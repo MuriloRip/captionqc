@@ -15,6 +15,7 @@ from .core import (
     PROFILES,
     Thresholds,
     apply_drift_correction,
+    apply_segmented_drift_correction,
     apply_safe_fixes,
     build_batch_report,
     build_compare_batch_report,
@@ -100,6 +101,16 @@ def build_parser() -> argparse.ArgumentParser:
         ),
     )
     parser.add_argument(
+        "--fix-segmented-drift",
+        action="store_true",
+        help=(
+            "com --compare/--compare-dir e --fix/--fix-dir, corrige "
+            "deriva segmentada (corte removido ou inserido no meio do "
+            "vídeo) com um modelo afim por trecho; só aplica com corte "
+            "claro e confiante"
+        ),
+    )
+    parser.add_argument(
         "--fix",
         metavar="ARQUIVO",
         help="grava uma cópia corrigida de um único arquivo de entrada",
@@ -180,7 +191,13 @@ def _collect_inputs(raw_inputs: list[str]) -> list[tuple[Path, str]]:
 
 def _audit_one(path: Path, display: str, thresholds: Thresholds, profile: str) -> dict:
     try:
-        content = path.read_text(encoding="utf-8-sig")
+        raw = path.read_bytes()
+        try:
+            content = raw.decode("utf-8-sig")
+        except UnicodeDecodeError:
+            # Legacy Brazilian subtitle files are often windows-1252;
+            # decode them instead of failing, the corrected copy is UTF-8.
+            content = raw.decode("cp1252")
         fmt = detect_format(path, content)
         cues = parse_captions(content, fmt)
     except (OSError, UnicodeDecodeError, ValueError) as exc:
@@ -222,8 +239,15 @@ def _collect_dir(directory: Path) -> list[tuple[Path, str]]:
     ]
 
 
-def _align_cues_for_fix(cues, compare_summary: dict, fix_drift: bool):
-    """Shift by the median offset, or rescale time when drift is opted in."""
+def _align_cues_for_fix(
+    cues, compare_summary: dict, fix_drift: bool,
+    fix_segmented_drift: bool = False,
+):
+    """Shift by median, rescale drift, or correct a mid-video cut."""
+    if fix_segmented_drift:
+        return apply_segmented_drift_correction(
+            cues, compare_summary["segmented_drift_model"]
+        )
     if fix_drift:
         return apply_drift_correction(cues, compare_summary["drift_model"])
     shift = compare_summary["suggested_shift_ms"]
@@ -309,12 +333,15 @@ def main(argv: list[str] | None = None) -> int:
             parser.error(
                 "--sync-tolerance-ms deve ser não negativo e não superar --sync-error-ms"
             )
-    if args.fix_drift and not (
+    if args.fix_drift and args.fix_segmented_drift:
+        parser.error("use --fix-drift ou --fix-segmented-drift, não os dois")
+    if (args.fix_drift or args.fix_segmented_drift) and not (
         (compare_path is not None and args.fix)
         or (compare_dir is not None and args.fix_dir)
     ):
         parser.error(
-            "--fix-drift exige --compare com --fix ou --compare-dir com --fix-dir"
+            "--fix-drift/--fix-segmented-drift exige --compare com --fix "
+            "ou --compare-dir com --fix-dir"
         )
     if args.fix and batch:
         parser.error("em lote, use --fix-dir em vez de --fix")
@@ -359,6 +386,21 @@ def main(argv: list[str] | None = None) -> int:
                 or raw_path.resolve() in resolved_fix.parents
             ):
                 parser.error("--fix-dir não pode ficar dentro do diretório auditado")
+        # Targets mirror display names; two inputs can map to the same
+        # target (a/aula.srt and b/aula.srt passed as files) and a target
+        # can land on an input or on a report output. Refuse up front
+        # instead of overwriting silently halfway through the batch.
+        targets = [(fix_dir / display).resolve() for _, display in inputs]
+        if len(set(targets)) != len(targets):
+            parser.error(
+                "--fix-dir geraria cópias com o mesmo caminho para "
+                "entradas diferentes; passe um diretório pai comum ou "
+                "renomeie os arquivos"
+            )
+        if set(targets) & (input_resolved | set(resolved_outputs)):
+            parser.error(
+                "--fix-dir sobrescreveria um arquivo de entrada ou de saída"
+            )
 
     audited = [
         _audit_one(path, display, thresholds, args.profile)
@@ -600,7 +642,8 @@ def main(argv: list[str] | None = None) -> int:
             shift_notes: list[str] = []
             if compare_report is not None:
                 cues_to_fix, shift_notes = _align_cues_for_fix(
-                    cues_to_fix, compare_report["summary"], args.fix_drift
+                    cues_to_fix, compare_report["summary"], args.fix_drift,
+                    args.fix_segmented_drift,
                 )
             fixed, notes = apply_safe_fixes(cues_to_fix, thresholds, split_long=args.split_long)
             notes = shift_notes + notes
@@ -623,7 +666,8 @@ def main(argv: list[str] | None = None) -> int:
                 if item["source"] in compare_batch_fixes:
                     _, compare = compare_batch_fixes[item["source"]]
                     cues_to_fix, align_notes = _align_cues_for_fix(
-                        cues_to_fix, compare["summary"], args.fix_drift
+                        cues_to_fix, compare["summary"], args.fix_drift,
+                        args.fix_segmented_drift,
                     )
                 fixed, notes = apply_safe_fixes(cues_to_fix, thresholds, split_long=args.split_long)
                 notes = align_notes + notes

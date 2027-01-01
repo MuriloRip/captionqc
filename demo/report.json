@@ -1,6 +1,6 @@
 {
   "tool": "CaptionQC",
-  "version": "5.0.0",
+  "version": "6.0.0",
   "profile": "padrao",
   "source": "demo.srt",
   "format": "srt",
@@ -126,7 +126,8 @@
       "identifier": null,
       "settings": "",
       "style": "",
-      "speaker": ""
+      "speaker": "",
+      "source_line": 2
     },
     {
       "index": 2,
@@ -157,7 +158,8 @@
       "identifier": null,
       "settings": "",
       "style": "",
-      "speaker": ""
+      "speaker": "",
+      "source_line": 7
     },
     {
       "index": 3,
@@ -183,7 +185,8 @@
       "identifier": null,
       "settings": "",
       "style": "",
-      "speaker": ""
+      "speaker": "",
+      "source_line": 11
     },
     {
       "index": 4,
@@ -209,7 +212,8 @@
       "identifier": null,
       "settings": "",
       "style": "",
-      "speaker": ""
+      "speaker": "",
+      "source_line": 15
     },
     {
       "index": 5,
@@ -229,7 +233,8 @@
       "identifier": null,
       "settings": "",
       "style": "",
-      "speaker": ""
+      "speaker": "",
+      "source_line": 19
     },
     {
       "index": 6,
@@ -249,7 +254,8 @@
       "identifier": null,
       "settings": "",
       "style": "",
-      "speaker": ""
+      "speaker": "",
+      "source_line": 23
     }
   ]
 }

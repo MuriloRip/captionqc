@@ -3,6 +3,52 @@
 Todas as mudanças relevantes do CaptionQC ficam registradas aqui. O projeto
 segue [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
+## [6.0.0] - 2027-01-01
+
+### Adicionado
+
+- Deriva segmentada com `--fix-segmented-drift` (opt-in, junto de
+  `--compare --fix` ou `--compare-dir --fix-dir`): detecta corte removido
+  ou inserido no meio do vídeo como salto no atraso e corrige por trechos,
+  cada um com modelo afim próprio. Só aplica com pelo menos 8 pares,
+  4 por trecho, salto de pelo menos 750 ms, resíduo p95 de até 350 ms e
+  melhora clara sobre o modelo global. O JSON da comparação traz
+  `summary.segmented_drift_model` com trechos, saltos e resíduos.
+- A cópia corrigida de TTML/DFXP preserva o `<head>` original (estilos,
+  layout, metadados) e os atributos do `<tt>`, inclusive com prefixo de
+  namespace. O `<body>` continua regenerado com tempos absolutos.
+- Legenda em windows-1252 é lida (fallback quando UTF-8 falha); a cópia
+  corrigida sai em UTF-8.
+- SARIF traz `startLine` com a linha física da legenda na origem, e o JSON
+  ganhou `source_line` por legenda e por par de comparação.
+
+### Corrigido
+
+- Arquivo único ilegível não quebra mais `--html`/`--rhythm-csv` (nem os
+  outros relatórios): o relatório marca o erro e o código de saída é 2.
+- `--fix-dir` recusa, antes de gravar, alvo repetido para entradas
+  diferentes (`a/aula.srt` e `b/aula.srt`) e alvo que sobrescreveria uma
+  entrada ou um relatório.
+- `--split-long` não divide legenda ASS com bloco de override/desenho,
+  para não apagar posicionamento e timing.
+- ASS: `\n` é quebra suave (espaço), só `\N` quebra linha; campo `Text`
+  fora do fim do `Format` é lido com as vírgulas do texto.
+- CSV neutraliza injeção de fórmula em planilha em todas as saídas, e o
+  alerta de ritmo vira linha própria no CSV em vez de quebrar a geração.
+- Correção de deriva global exige confiança mínima: pelo menos 5 pares,
+  30 s de trecho e resíduo p95 de até 500 ms. O modelo traz `confidence`
+  e `span_ms`.
+- `duration_mismatch` conta no status do par, nas contagens e no resumo
+  da comparação.
+
+### Compatibilidade
+
+- Comandos e códigos de saída continuam valendo. O JSON ganhou
+  `source_line` e `summary.segmented_drift_model`; o modelo de deriva
+  ganhou `confidence` e `span_ms`. Correção segmentada nunca acontece sem
+  `--fix-segmented-drift`, e deriva global com poucos pares deixou de ser
+  aplicada.
+
 ## [5.0.0] - 2027-01-01
 
 ### Adicionado

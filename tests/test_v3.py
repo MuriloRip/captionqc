@@ -8,6 +8,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
+from captionqc import __version__
 from captionqc.cli import main
 from captionqc.core import (
     apply_safe_fixes,
@@ -84,7 +85,7 @@ class TestSarifAndBatchSummary(unittest.TestCase):
         self.assertEqual(sarif["version"], "2.1.0")
         run = sarif["runs"][0]
         self.assertEqual(run["tool"]["driver"]["name"], "CaptionQC")
-        self.assertEqual(run["tool"]["driver"]["version"], "5.0.0")
+        self.assertEqual(run["tool"]["driver"]["version"], __version__)
         rule_ids = {rule["id"] for rule in run["tool"]["driver"]["rules"]}
         self.assertTrue({"all_caps_text", "repeated_cue"} <= rule_ids)
         self.assertTrue(run["results"])

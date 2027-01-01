@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>CaptionQC — comparação de sincronia</title>
+<style>
+body { font-family: system-ui, sans-serif; margin: 2rem; color: #1a1a1a; }
+table { border-collapse: collapse; width: 100%; font-size: 0.9rem; margin-bottom: 2rem; }
+th, td { border: 1px solid #ccc; padding: 0.4rem 0.6rem; text-align: left; vertical-align: top; }
+th { background: #f0f0f0; }
+.status-ok { color: #137333; font-weight: 600; }
+.status-warning { color: #b06000; font-weight: 600; }
+.status-error { color: #b3261e; font-weight: 600; }
+.bar { background: #2563eb; height: 0.8rem; min-width: 2px; }
+</style>
+</head>
+<body>
+<h1>CaptionQC — comparação de sincronia</h1>
+<p>Origem: <strong>corte-removido.srt</strong> (srt) ·
+Referência: <strong>referencia-corte.srt</strong> (srt) ·
+Pares: 12 ·
+ok: 0 · alertas: 6 ·
+erros: 6 ·
+só na origem: 0 ·
+só na referência: 0</p>
+<p>Deslocamento mediano do início: -2100 ms ·
+p95 do deslocamento absoluto: 4600 ms ·
+deriva: -1258.7 ms/min. Deslocamento sistemático de -2100 ms: mover todas as legendas em +2100 ms alinha a origem com a referência.</p>
+<table>
+<thead><tr><th>Par</th><th>Início origem</th><th>Início referência</th>
+<th>Desloc. início</th><th>Desloc. fim</th><th>Texto parecido</th><th>Status</th>
+<th>Texto origem</th><th>Texto referência</th><th>Problemas</th></tr></thead>
+<tbody>
+<tr><td>1 ↔ 1</td><td>00:00:02.400</td><td>00:00:02.000</td><td>+400 ms</td><td>+400 ms</td><td>1.00</td><td class="status-warning">warning</td><td>Abertura da aula de hoje.</td><td>Abertura da aula de hoje.</td><td>[warning] começa 400 ms atrasada em relação à referência (fim: +400 ms)</td></tr>
+<tr><td>2 ↔ 2</td><td>00:00:32.400</td><td>00:00:32.000</td><td>+400 ms</td><td>+400 ms</td><td>1.00</td><td class="status-warning">warning</td><td>Revisando o capítulo anterior.</td><td>Revisando o capítulo anterior.</td><td>[warning] começa 400 ms atrasada em relação à referência (fim: +400 ms)</td></tr>
+<tr><td>3 ↔ 3</td><td>00:01:02.400</td><td>00:01:02.000</td><td>+400 ms</td><td>+400 ms</td><td>1.00</td><td class="status-warning">warning</td><td>Primeiro exemplo na tela.</td><td>Primeiro exemplo na tela.</td><td>[warning] começa 400 ms atrasada em relação à referência (fim: +400 ms)</td></tr>
+<tr><td>4 ↔ 4</td><td>00:01:32.400</td><td>00:01:32.000</td><td>+400 ms</td><td>+400 ms</td><td>1.00</td><td class="status-warning">warning</td><td>Pergunta da turma.</td><td>Pergunta da turma.</td><td>[warning] começa 400 ms atrasada em relação à referência (fim: +400 ms)</td></tr>
+<tr><td>5 ↔ 5</td><td>00:02:02.400</td><td>00:02:02.000</td><td>+400 ms</td><td>+400 ms</td><td>1.00</td><td class="status-warning">warning</td><td>Resposta com calma.</td><td>Resposta com calma.</td><td>[warning] começa 400 ms atrasada em relação à referência (fim: +400 ms)</td></tr>
+<tr><td>6 ↔ 6</td><td>00:02:32.400</td><td>00:02:32.000</td><td>+400 ms</td><td>+400 ms</td><td>1.00</td><td class="status-warning">warning</td><td>Resumo da primeira parte.</td><td>Resumo da primeira parte.</td><td>[warning] começa 400 ms atrasada em relação à referência (fim: +400 ms)</td></tr>
+<tr><td>7 ↔ 7</td><td>00:02:57.400</td><td>00:03:02.000</td><td>-4600 ms</td><td>-4600 ms</td><td>1.00</td><td class="status-error">error</td><td>Voltando do intervalo.</td><td>Voltando do intervalo.</td><td>[error] começa 4600 ms adiantada em relação à referência (fim: -4600 ms)</td></tr>
+<tr><td>8 ↔ 8</td><td>00:03:27.400</td><td>00:03:32.000</td><td>-4600 ms</td><td>-4600 ms</td><td>1.00</td><td class="status-error">error</td><td>Segundo exemplo na tela.</td><td>Segundo exemplo na tela.</td><td>[error] começa 4600 ms adiantada em relação à referência (fim: -4600 ms)</td></tr>
+<tr><td>9 ↔ 9</td><td>00:03:57.400</td><td>00:04:02.000</td><td>-4600 ms</td><td>-4600 ms</td><td>1.00</td><td class="status-error">error</td><td>Detalhe importante aqui.</td><td>Detalhe importante aqui.</td><td>[error] começa 4600 ms adiantada em relação à referência (fim: -4600 ms)</td></tr>
+<tr><td>10 ↔ 10</td><td>00:04:27.400</td><td>00:04:32.000</td><td>-4600 ms</td><td>-4600 ms</td><td>1.00</td><td class="status-error">error</td><td>Exercício para casa.</td><td>Exercício para casa.</td><td>[error] começa 4600 ms adiantada em relação à referência (fim: -4600 ms)</td></tr>
+<tr><td>11 ↔ 11</td><td>00:04:57.400</td><td>00:05:02.000</td><td>-4600 ms</td><td>-4600 ms</td><td>1.00</td><td class="status-error">error</td><td>Dúvida final da turma.</td><td>Dúvida final da turma.</td><td>[error] começa 4600 ms adiantada em relação à referência (fim: -4600 ms)</td></tr>
+<tr><td>12 ↔ 12</td><td>00:05:27.400</td><td>00:05:32.000</td><td>-4600 ms</td><td>-4600 ms</td><td>1.00</td><td class="status-error">error</td><td>Encerramento da aula.</td><td>Encerramento da aula.</td><td>[error] começa 4600 ms adiantada em relação à referência (fim: -4600 ms)</td></tr>
+</tbody>
+</table>
+
+<h2>Ritmo da origem</h2>
+<h2>Ritmo por minuto</h2><p>2.2 legendas/min · 50 caracteres/min · fala em 9% do trecho · minuto mais cheio: 2 (66 caracteres) · maior silêncio de 27500 ms entre as legendas 1 e 2.</p><table><thead><tr><th>Minuto</th><th>Legendas</th><th>Caracteres</th><th>Palavras</th><th>Fala</th><th>Silêncio</th><th>Cobertura</th><th>CPS médio</th><th>Volume</th></tr></thead><tbody><tr><td>0</td><td>2</td><td>55</td><td>9</td><td>5000 ms</td><td>55000 ms</td><td>8%</td><td>11.0</td><td><div class="bar" style="width:83%"></div></td></tr>
+<tr><td>1</td><td>2</td><td>43</td><td>7</td><td>5000 ms</td><td>55000 ms</td><td>8%</td><td>8.6</td><td><div class="bar" style="width:65%"></div></td></tr>
+<tr><td>2</td><td>3</td><td>66</td><td>10</td><td>7500 ms</td><td>52500 ms</td><td>12%</td><td>8.8</td><td><div class="bar" style="width:100%"></div></td></tr>
+<tr><td>3</td><td>2</td><td>48</td><td>7</td><td>5000 ms</td><td>55000 ms</td><td>8%</td><td>9.6</td><td><div class="bar" style="width:73%"></div></td></tr>
+<tr><td>4</td><td>2</td><td>42</td><td>7</td><td>5000 ms</td><td>55000 ms</td><td>8%</td><td>8.4</td><td><div class="bar" style="width:64%"></div></td></tr>
+<tr><td>5</td><td>1</td><td>21</td><td>3</td><td>2500 ms</td><td>27400 ms</td><td>8%</td><td>8.4</td><td><div class="bar" style="width:32%"></div></td></tr></tbody></table>
+<h2>Ritmo da referência</h2>
+<h2>Ritmo por minuto</h2><p>2.2 legendas/min · 50 caracteres/min · fala em 9% do trecho · minuto mais cheio: 0 (55 caracteres) · maior silêncio de 27500 ms entre as legendas 1 e 2.</p><table><thead><tr><th>Minuto</th><th>Legendas</th><th>Caracteres</th><th>Palavras</th><th>Fala</th><th>Silêncio</th><th>Cobertura</th><th>CPS médio</th><th>Volume</th></tr></thead><tbody><tr><td>0</td><td>2</td><td>55</td><td>9</td><td>5000 ms</td><td>55000 ms</td><td>8%</td><td>11.0</td><td><div class="bar" style="width:100%"></div></td></tr>
+<tr><td>1</td><td>2</td><td>43</td><td>7</td><td>5000 ms</td><td>55000 ms</td><td>8%</td><td>8.6</td><td><div class="bar" style="width:78%"></div></td></tr>
+<tr><td>2</td><td>2</td><td>44</td><td>7</td><td>5000 ms</td><td>55000 ms</td><td>8%</td><td>8.8</td><td><div class="bar" style="width:80%"></div></td></tr>
+<tr><td>3</td><td>2</td><td>46</td><td>7</td><td>5000 ms</td><td>55000 ms</td><td>8%</td><td>9.2</td><td><div class="bar" style="width:84%"></div></td></tr>
+<tr><td>4</td><td>2</td><td>44</td><td>6</td><td>5000 ms</td><td>55000 ms</td><td>8%</td><td>8.8</td><td><div class="bar" style="width:80%"></div></td></tr>
+<tr><td>5</td><td>2</td><td>43</td><td>7</td><td>5000 ms</td><td>29500 ms</td><td>14%</td><td>8.6</td><td><div class="bar" style="width:78%"></div></td></tr></tbody></table>
+</body>
+</html>

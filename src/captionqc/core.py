@@ -57,6 +57,9 @@ class Cue:
     ass_fields: tuple[str, ...] = ()  # original ASS/SSA field values
     ass_preamble: tuple[str, ...] = ()  # Script Info/styles before [Events]
     ass_trailer: tuple[str, ...] = ()  # sections after [Events], verbatim
+    source_line: int = 1  # 1-based physical line where the cue starts
+    ttml_head: str = ""  # original TTML <head>...</head>, verbatim
+    ttml_root_attrs: str = ""  # original <tt ...> attributes, verbatim
 
     @property
     def duration_ms(self) -> int:
@@ -235,6 +238,7 @@ class CueReport:
     settings: str = ""
     style: str = ""
     speaker: str = ""
+    source_line: int = 1
 
 
 def parse_timestamp(value: str) -> int:
@@ -314,9 +318,21 @@ def parse_captions(content: str, fmt: str) -> list[Cue]:
         return _parse_sbv(content)
     if fmt == "vtt" and not content.lstrip().startswith("WEBVTT"):
         raise ValueError("arquivo VTT sem cabeçalho WEBVTT")
-    blocks = re.split(r"\n\s*\n", content.strip())
+    blocks: list[tuple[int, str]] = []
+    current: list[str] = []
+    current_start = 1
+    for line_number, raw_line in enumerate(content.split("\n"), start=1):
+        if raw_line.strip():
+            if not current:
+                current_start = line_number
+            current.append(raw_line)
+        elif current:
+            blocks.append((current_start, "\n".join(current)))
+            current = []
+    if current:
+        blocks.append((current_start, "\n".join(current)))
     cues: list[Cue] = []
-    for block in blocks:
+    for block_start, block in blocks:
         lines = [line.rstrip() for line in block.split("\n") if line.strip() != ""]
         if not lines:
             continue
@@ -351,6 +367,7 @@ def parse_captions(content: str, fmt: str) -> list[Cue]:
                 lines=lines[timing_at + 1 :],
                 identifier=identifier,
                 settings=trailing.strip() if fmt == "vtt" else "",
+                source_line=block_start + timing_at,
             )
         )
     return cues
@@ -378,7 +395,20 @@ def _parse_sbv(content: str) -> list[Cue]:
     A block without a timing line is an error, not silently skipped.
     """
     cues: list[Cue] = []
-    for block in re.split(r"\n\s*\n", content.strip()):
+    blocks: list[tuple[int, str]] = []
+    current: list[str] = []
+    current_start = 1
+    for line_number, raw_line in enumerate(content.split("\n"), start=1):
+        if raw_line.strip():
+            if not current:
+                current_start = line_number
+            current.append(raw_line)
+        elif current:
+            blocks.append((current_start, "\n".join(current)))
+            current = []
+    if current:
+        blocks.append((current_start, "\n".join(current)))
+    for block_start, block in blocks:
         lines = [line.rstrip() for line in block.split("\n") if line.strip()]
         if not lines:
             continue
@@ -394,6 +424,7 @@ def _parse_sbv(content: str) -> list[Cue]:
             start_ms=_sbv_timestamp(*groups[:4]),
             end_ms=_sbv_timestamp(*groups[4:]),
             lines=[line for line in text_lines if line],
+            source_line=block_start,
         ))
     return cues
 
@@ -462,12 +493,36 @@ def _parse_ttml(content: str) -> list[Cue]:
 
     Style and region names are kept on the cue (style/speaker fields), the
     xml:id becomes the identifier. Layout, styling rules and metadata are
-    not interpreted; a corrected copy is regenerated as plain TTML.
+    not interpreted, but the original <head> and the <tt> attributes are
+    kept verbatim on each cue so a corrected copy keeps the author's
+    styles, regions and metadata instead of regenerated defaults.
     """
     if "<!DOCTYPE" in content or "<!ENTITY" in content:
         raise ValueError("TTML com DOCTYPE/ENTITY não é aceito")
+    # Content arrives already decoded (UTF-8 or cp1252 fallback in the CLI);
+    # an XML encoding declaration naming the original encoding would make
+    # the re-encoded bytes lie, so drop it before parsing.
+    parse_content = re.sub(
+        r"(<\?xml[^?>]*?)\s+encoding\s*=\s*(['\"])[^'\"]*\2",
+        r"\1", content, count=1,
+    )
+    head_match = re.search(
+        r"<(?:[\w.-]+:)?head(?:\s[^>]*)?>.*?</(?:[\w.-]+:)?head\s*>"
+        r"|<(?:[\w.-]+:)?head(?:\s[^>]*)?/>",
+        content, flags=re.DOTALL | re.IGNORECASE,
+    )
+    ttml_head = head_match.group(0).strip() if head_match else ""
+    root_match = re.search(
+        r"<(?:[\w.-]+:)?tt((?:\s[^>]*)?)>", content, flags=re.IGNORECASE
+    )
+    ttml_root_attrs = root_match.group(1).strip() if root_match else ""
+    # Physical line of each <p ...> in document order, for SARIF startLine.
+    p_lines = [
+        content.count("\n", 0, match.start()) + 1
+        for match in re.finditer(r"<(?:[\w.-]+:)?p(?:\s|>|/>)", content)
+    ]
     try:
-        root = ET.fromstring(content.encode("utf-8"))
+        root = ET.fromstring(parse_content.encode("utf-8"))
     except ET.ParseError as exc:
         raise ValueError(f"TTML malformado: {exc}") from exc
     if _ttml_local(root.tag) != "tt":
@@ -513,6 +568,11 @@ def _parse_ttml(content: str) -> list[Cue]:
                 identifier=attr(element, "id"),
                 style=style,
                 speaker=attr(element, "region") or "",
+                source_line=(
+                    p_lines[len(cues)] if len(cues) < len(p_lines) else 1
+                ),
+                ttml_head=ttml_head,
+                ttml_root_attrs=ttml_root_attrs,
             ))
             return
         for child in element:
@@ -554,7 +614,7 @@ def _parse_ass(content: str, fmt: str) -> list[Cue]:
     # keeps the author's fonts and colours instead of regenerated defaults.
     preamble: list[str] = []
     trailer: list[str] = []
-    for raw_line in content.split("\n"):
+    for line_number, raw_line in enumerate(content.split("\n"), start=1):
         line = raw_line.strip()
         if line.startswith("[") and line.endswith("]"):
             new_section = line[1:-1].strip().casefold()
@@ -590,17 +650,30 @@ def _parse_ass(content: str, fmt: str) -> list[Cue]:
             continue
         if fields is None:
             raise ValueError("linha Dialogue antes do Format da seção [Events]")
-        values = rest.split(",", len(fields) - 1)
-        if len(values) != len(fields):
+        # Text is normally last and may contain commas. When an editor puts
+        # it earlier, the fields after it have a known count, so split those
+        # off the right and let the middle (commas included) be the text.
+        lowered = [name.casefold() for name in fields]
+        text_at = lowered.index("text")
+        raw_values = rest.split(",")
+        if len(raw_values) < len(fields):
             raise ValueError(
-                f"linha Dialogue com {len(values)} campos, esperado {len(fields)}: "
-                f"{line[:80]!r}"
+                f"linha Dialogue com {len(raw_values)} campos, "
+                f"esperado {len(fields)}: {line[:80]!r}"
             )
+        excess = len(raw_values) - len(fields)
+        values = (
+            raw_values[:text_at]
+            + [",".join(raw_values[text_at:text_at + excess + 1])]
+            + raw_values[text_at + excess + 1:]
+        )
         record = {
             name.casefold(): value.strip()
             for name, value in zip(fields, values)
         }
-        text = record["text"].replace("\\N", "\n").replace("\\n", "\n")
+        # \\N is a hard line break; \\n is a soft break (a space when the
+        # renderer wraps), not a second displayed line.
+        text = record["text"].replace("\\n", " ").replace("\\N", "\n")
         cues.append(
             Cue(
                 index=len(cues) + 1,
@@ -611,6 +684,7 @@ def _parse_ass(content: str, fmt: str) -> list[Cue]:
                 speaker=record.get("name") or record.get("actor", ""),
                 ass_format=tuple(fields),
                 ass_fields=tuple(values),
+                source_line=line_number,
             )
         )
     if not saw_events:
@@ -744,6 +818,7 @@ def check_cues(cues: list[Cue], thresholds: Thresholds | None = None) -> list[Cu
             settings=cue.settings,
             style=cue.style,
             speaker=cue.speaker,
+            source_line=cue.source_line,
         ))
     return reports
 
@@ -1024,6 +1099,7 @@ def _cue_snapshot(cue: Cue) -> dict:
         "duration_ms": cue.duration_ms,
         "style": cue.style,
         "speaker": cue.speaker,
+        "source_line": cue.source_line,
         "text": cue.visible_text,
     }
 
@@ -1134,27 +1210,15 @@ def _align_cues(source: list[Cue], reference: list[Cue]) -> list[tuple[int, int]
     return pairs
 
 
-def _fit_drift(pairs: list[dict]) -> dict:
-    """Robust affine model of start offset over reference time.
-
-    offset(t) = intercept + slope * t, fitted by least squares with two
-    rounds of outlier rejection (residual beyond 3x the median absolute
-    residual, floor 250 ms), so one badly aligned cue does not bend the
-    correction for the whole file. ``scale_factor`` is the multiplier that
-    maps source time back to reference time: t_ref = (t_src - intercept)
-    / (1 + slope). A slope of 0.001 means the source runs 60 ms/min late.
-    """
+def _fit_affine_points(points: list[tuple[int, float]]) -> dict:
+    """Robust affine fit offset(t) = intercept + slope * t over points."""
     empty = {
         "intercept_ms": 0, "slope": 0.0, "scale_factor": 1.0,
         "residual_p95_ms": 0, "pairs_used": 0, "pairs_rejected": 0,
-        "correctable": False,
+        "span_ms": 0, "confidence": "low", "correctable": False,
     }
-    if len(pairs) < 3:
+    if len(points) < 3:
         return empty
-    points = [
-        (pair["reference_start_ms"], float(pair["start_offset_ms"]))
-        for pair in pairs
-    ]
     used = list(range(len(points)))
     intercept = slope = 0.0
     for _ in range(3):
@@ -1168,9 +1232,7 @@ def _fit_drift(pairs: list[dict]) -> dict:
             (x - mean_x) * (y - mean_y) for x, y in zip(xs, ys)
         ) / denominator
         intercept = mean_y - slope * mean_x
-        residuals = [
-            abs(y - (intercept + slope * x)) for x, y in points
-        ]
+        residuals = [abs(y - (intercept + slope * x)) for x, y in points]
         kept = [residuals[i] for i in used]
         limit = max(250.0, 3 * statistics.median(kept))
         new_used = [i for i in range(len(points)) if residuals[i] <= limit]
@@ -1181,6 +1243,17 @@ def _fit_drift(pairs: list[dict]) -> dict:
         abs(points[i][1] - (intercept + slope * points[i][0])) for i in used
     )
     p95 = residuals[min(len(residuals) - 1, math.ceil(0.95 * len(residuals)) - 1)]
+    span_ms = max(points[i][0] for i in used) - min(points[i][0] for i in used)
+    # Confidence gate: a handful of pairs over a few seconds can fit any
+    # line perfectly and still mean nothing. Correction needs enough pairs,
+    # enough time span for a slope to be observable, and residuals a viewer
+    # would accept as aligned.
+    if len(points) >= 8 and len(used) >= 6 and span_ms >= 60_000 and p95 <= 250:
+        confidence = "high"
+    elif len(points) >= 5 and len(used) >= 4 and span_ms >= 30_000 and p95 <= 500:
+        confidence = "medium"
+    else:
+        confidence = "low"
     return {
         "intercept_ms": round(intercept),
         "slope": round(slope, 8),
@@ -1188,10 +1261,207 @@ def _fit_drift(pairs: list[dict]) -> dict:
         "residual_p95_ms": round(p95),
         "pairs_used": len(used),
         "pairs_rejected": len(points) - len(used),
+        "span_ms": span_ms,
+        "confidence": confidence,
         # Beyond 10% the "drift" is not a frame-rate mismatch; scaling
         # would mangle durations, so the correction refuses.
-        "correctable": abs(slope) <= 0.1,
+        "correctable": abs(slope) <= 0.1 and confidence != "low",
     }
+
+
+def _fit_drift(pairs: list[dict]) -> dict:
+    """Affine drift model of start offset over reference time.
+
+    ``scale_factor`` maps source time back to reference time:
+    t_ref = (t_src - intercept) / (1 + slope). A slope of 0.001 means the
+    source runs 60 ms/min late.
+    """
+    return _fit_affine_points([
+        (pair["reference_start_ms"], float(pair["start_offset_ms"]))
+        for pair in pairs
+    ])
+
+
+def _segment_cost(points: list[tuple[int, float]]) -> tuple[float, dict]:
+    """Capped squared-residual cost of one affine segment."""
+    model = _fit_affine_points(points)
+    if model["pairs_used"] < 3:
+        return float("inf"), model
+    cost = 0.0
+    for x, y in points:
+        residual = y - (model["intercept_ms"] + model["slope"] * x)
+        cost += min(residual * residual, 2_000_000.0)
+    return cost, model
+
+
+def _fit_segmented_drift(pairs: list[dict]) -> dict:
+    """Piecewise affine offset model for a cut removed mid-video.
+
+    A removed scene shows up as a step in the offset series, not as slope:
+    one affine model smears the step over the whole file. Dynamic
+    programming partitions the aligned pairs into contiguous segments
+    (at least 4 pairs each, at most 4 segments), each with its own robust
+    affine fit, charging a fixed penalty per extra segment so noise does
+    not invent cuts. Correction is only offered when the step at a
+    boundary is large, every segment is confident on its own, and the
+    segmented model explains the pairs far better than the global one.
+    """
+    empty = {
+        "segments": [], "breakpoints_ms": [], "pairs_used": 0,
+        "residual_p95_ms": 0, "confidence": "low", "correctable": False,
+    }
+    points = [
+        (pair["reference_start_ms"], float(pair["start_offset_ms"]))
+        for pair in pairs
+    ]
+    n = len(points)
+    min_segment = 4
+    if n < 2 * min_segment:
+        return empty
+    # Precompute segment costs for every contiguous range.
+    costs: dict[tuple[int, int], tuple[float, dict]] = {}
+    for i in range(n):
+        for j in range(i + min_segment, n + 1):
+            costs[(i, j)] = _segment_cost(points[i:j])
+    penalty = 4 * 350.0 ** 2  # an extra segment must earn its keep
+    max_segments = 4
+    # dp[k][j] = best (cost, previous cut) covering first j pairs in k segments
+    inf = float("inf")
+    dp: list[list[tuple[float, int]]] = [
+        [(inf, -1)] * (n + 1) for _ in range(max_segments + 1)
+    ]
+    dp[0][0] = (0.0, -1)
+    for k in range(1, max_segments + 1):
+        for j in range(k * min_segment, n + 1):
+            best, best_cut = inf, -1
+            for i in range((k - 1) * min_segment, j - min_segment + 1):
+                if dp[k - 1][i][0] == inf or (i, j) not in costs:
+                    continue
+                total = dp[k - 1][i][0] + costs[(i, j)][0] + (penalty if k > 1 else 0)
+                if total < best:
+                    best, best_cut = total, i
+            dp[k][j] = (best, best_cut)
+    best_k = min(
+        range(1, max_segments + 1),
+        key=lambda k: dp[k][n][0] if dp[k][n][0] < inf else inf,
+    )
+    if best_k < 2 or dp[best_k][n][0] == inf:
+        return empty
+    cuts = []
+    j, k = n, best_k
+    while k > 0:
+        i = dp[k][j][1]
+        cuts.append((i, j))
+        j, k = i, k - 1
+    cuts.reverse()
+    segments = []
+    residuals: list[float] = []
+    for i, j in cuts:
+        _, model = costs[(i, j)]
+        segment_pairs = pairs[i:j]
+        segments.append({
+            **model,
+            "pair_start": i,
+            "pair_end": j - 1,
+            "reference_start_ms": segment_pairs[0]["reference_start_ms"],
+            "reference_end_ms": segment_pairs[-1]["reference_start_ms"],
+            "source_start_ms": segment_pairs[0]["source_start_ms"],
+            "source_end_ms": segment_pairs[-1]["source_start_ms"],
+        })
+        for x, y in points[i:j]:
+            residuals.append(
+                abs(y - (model["intercept_ms"] + model["slope"] * x))
+            )
+    residuals.sort()
+    p95 = residuals[min(len(residuals) - 1, math.ceil(0.95 * len(residuals)) - 1)]
+    jumps = []
+    for left, right in zip(segments, segments[1:]):
+        boundary = right["reference_start_ms"]
+        predicted_left = left["intercept_ms"] + left["slope"] * boundary
+        predicted_right = right["intercept_ms"] + right["slope"] * boundary
+        jumps.append(round(predicted_right - predicted_left))
+    global_model = _fit_drift(pairs)
+    every_segment_ok = all(
+        segment["confidence"] != "low" or (
+            segment["pairs_used"] >= 4
+            and segment["span_ms"] >= 20_000
+            and segment["residual_p95_ms"] <= 350
+        )
+        for segment in segments
+    ) and all(abs(segment["slope"]) <= 0.1 for segment in segments)
+    improves = (
+        p95 <= 350
+        and (
+            global_model["residual_p95_ms"] > 500
+            or p95 <= 0.5 * global_model["residual_p95_ms"]
+        )
+    )
+    correctable = bool(
+        every_segment_ok
+        and improves
+        and jumps
+        and min(abs(jump) for jump in jumps) >= 750
+    )
+    return {
+        "segments": segments,
+        "breakpoints_ms": [
+            segment["reference_start_ms"] for segment in segments[1:]
+        ],
+        "jumps_ms": jumps,
+        "pairs_used": sum(segment["pairs_used"] for segment in segments),
+        "residual_p95_ms": round(p95),
+        "global_residual_p95_ms": global_model["residual_p95_ms"],
+        "confidence": "high" if correctable else "low",
+        "correctable": correctable,
+    }
+
+
+def apply_segmented_drift_correction(
+    cues: list[Cue], model: dict
+) -> tuple[list[Cue], list[str]]:
+    """Map source times back through the piecewise affine offset model.
+
+    Each cue is corrected by the segment whose source-time range it starts
+    in; boundaries sit midway between the last pair of one segment and the
+    first pair of the next, in source time. The correction refuses when
+    the model is not confident or when mapping would produce a
+    non-positive duration.
+    """
+    segments = model.get("segments") or []
+    if not model.get("correctable") or len(segments) < 2:
+        return list(cues), [
+            "correção de deriva segmentada não aplicada: nenhum corte "
+            "claro e confiante foi detectado (é preciso pelo menos 8 pares, "
+            "4 por trecho, salto de pelo menos 750 ms e resíduo baixo)"
+        ]
+    boundaries = [
+        (left["source_end_ms"] + right["source_start_ms"]) // 2
+        for left, right in zip(segments, segments[1:])
+    ]
+    corrected = []
+    for cue in cues:
+        segment = segments[-1]
+        for boundary, candidate in zip(boundaries, segments):
+            if cue.start_ms < boundary:
+                segment = candidate
+                break
+        intercept = segment["intercept_ms"]
+        scale = segment["scale_factor"]
+        start = max(0, round((cue.start_ms - intercept) * scale))
+        end = max(0, round((cue.end_ms - intercept) * scale))
+        if end <= start:
+            return list(cues), [
+                "correção de deriva segmentada não aplicada: o mapeamento "
+                f"zeraria a duração da legenda {cue.index}"
+            ]
+        corrected.append(replace(cue, start_ms=start, end_ms=end))
+    jumps = ", ".join(f"{jump:+d} ms" for jump in model.get("jumps_ms", []))
+    notes = [
+        f"deriva segmentada corrigida: {len(segments)} trechos, "
+        f"saltos de {jumps} (corte removido ou inserido), "
+        f"resíduo p95 {model['residual_p95_ms']} ms"
+    ]
+    return corrected, notes
 
 
 def apply_drift_correction(
@@ -1200,8 +1470,9 @@ def apply_drift_correction(
     """Map source times back through the fitted affine drift model."""
     if not drift.get("correctable"):
         return list(cues), [
-            "correção de deriva não aplicada: modelo fora da faixa segura "
-            "(é preciso pelo menos 3 pares e deriva de até 10%)"
+            "correção de deriva não aplicada: confiança insuficiente "
+            "(é preciso pelo menos 5 pares em 30 s ou mais, resíduo p95 "
+            "de até 500 ms e deriva de até 10%)"
         ]
     intercept = drift["intercept_ms"]
     scale = drift["scale_factor"]
@@ -1255,17 +1526,27 @@ def compare_captions(
             else "warning" if worst <= error_ms
             else "error"
         )
-        counts[status] += 1
         issues = []
         if status != "ok":
-            direction = "atrasada" if start_offset > 0 else "adiantada"
+            if start_offset > 0:
+                message = (
+                    f"começa {start_offset} ms atrasada em relação "
+                    f"à referência (fim: {end_offset:+d} ms)"
+                )
+            elif start_offset < 0:
+                message = (
+                    f"começa {-start_offset} ms adiantada em relação "
+                    f"à referência (fim: {end_offset:+d} ms)"
+                )
+            else:
+                message = (
+                    "começa alinhada com a referência, mas termina "
+                    f"{end_offset:+d} ms em relação a ela"
+                )
             issues.append({
                 "code": "sync_offset",
                 "severity": status,
-                "message": (
-                    f"começa {abs(start_offset)} ms {direction} em relação "
-                    f"à referência (fim: {end_offset:+d} ms)"
-                ),
+                "message": message,
             })
         if abs(a.duration_ms - b.duration_ms) > error_ms:
             issues.append({
@@ -1276,8 +1557,13 @@ def compare_captions(
                     "da referência"
                 ),
             })
+        for issue in issues:
+            if SEVERITY_ORDER[issue["severity"]] > SEVERITY_ORDER[status]:
+                status = issue["severity"]
+        counts[status] += 1
         pairs.append({
             "source_index": a.index,
+            "source_line": a.source_line,
             "reference_index": b.index,
             "source_start_ms": a.start_ms,
             "source_end_ms": a.end_ms,
@@ -1344,6 +1630,7 @@ def compare_captions(
             "drift_ms_per_minute": drift_ms_per_minute,
             "suggested_shift_ms": -median_offset if pairs else 0,
             "drift_model": _fit_drift(pairs),
+            "segmented_drift_model": _fit_segmented_drift(pairs),
             "systematic_shift": bool(pairs) and abs(median_offset) > tolerance_ms,
         },
         "pairs": pairs,
@@ -1440,6 +1727,31 @@ def render_json(report: dict) -> str:
     return json.dumps(report, ensure_ascii=False, indent=2) + "\n"
 
 
+def _csv_safe(value):
+    """Neutralize spreadsheet formula injection in a CSV text cell.
+
+    A cell whose first non-space character is =, +, - or @ (or that starts
+    with a tab/CR) is executed as a formula by spreadsheet apps; prefixing
+    an apostrophe keeps it text. Numbers pass through untouched, so
+    negative offsets stay numeric.
+    """
+    if isinstance(value, str) and value:
+        stripped = value.lstrip(" ")
+        if value[0] in "\t\r" or (stripped and stripped[0] in "=+-@"):
+            return "'" + value
+    return value
+
+
+class _SafeCsvWriter:
+    """csv.writer wrapper applying _csv_safe to every row."""
+
+    def __init__(self, output):
+        self._writer = csv.writer(output)
+
+    def writerow(self, row) -> None:
+        self._writer.writerow([_csv_safe(value) for value in row])
+
+
 
 _RULE_DESCRIPTIONS = {
     "invalid_duration": "Legenda com duração não positiva.",
@@ -1491,6 +1803,7 @@ def render_sarif(report: dict) -> str:
                 "locations": [{
                     "physicalLocation": {
                         "artifactLocation": {"uri": source},
+                        "region": {"startLine": 1},
                     },
                 }],
                 "partialFingerprints": {"captionqc/v1": fingerprint},
@@ -1501,6 +1814,14 @@ def render_sarif(report: dict) -> str:
             code = alert["code"]
             if code not in codes:
                 codes.append(code)
+            alert_line = next(
+                (
+                    cue.get("source_line", 1) for cue in item.get("cues", [])
+                    if alert["minute"] * 60_000 <= cue["start_ms"]
+                    < (alert["minute"] + 1) * 60_000
+                ),
+                1,
+            )
             fingerprint = hashlib.sha256(
                 f"{source}\0{code}\0{alert['minute']}\0{alert['metric']}".encode()
             ).hexdigest()
@@ -1511,6 +1832,7 @@ def render_sarif(report: dict) -> str:
                 "locations": [{
                     "physicalLocation": {
                         "artifactLocation": {"uri": source},
+                        "region": {"startLine": alert_line},
                     },
                 }],
                 "partialFingerprints": {"captionqc/v1": fingerprint},
@@ -1542,6 +1864,7 @@ def render_sarif(report: dict) -> str:
                         "physicalLocation": {
                             "artifactLocation": {"uri": source},
                             "region": {
+                                "startLine": cue.get("source_line", 1),
                                 "snippet": {
                                     "text": " / ".join(cue["lines"]),
                                 },
@@ -1595,11 +1918,23 @@ def render_sarif(report: dict) -> str:
     return json.dumps(sarif, ensure_ascii=False, indent=2) + "\n"
 
 
+def _sarif_rules(codes: list[str]) -> list[dict]:
+    return [
+        {
+            "id": code,
+            "name": "".join(part.title() for part in code.split("_")),
+            "shortDescription": {"text": _RULE_DESCRIPTIONS.get(code, code)},
+            "fullDescription": {"text": _RULE_DESCRIPTIONS.get(code, code)},
+        }
+        for code in codes
+    ]
+
+
 def _render_compare_sarif(report: dict) -> str:
     codes: list[str] = []
     results = []
 
-    def add(code, level, message, cue_index, text, properties):
+    def add(code, level, message, cue_index, text, properties, start_line=1):
         if code not in codes:
             codes.append(code)
         fingerprint = hashlib.sha256(
@@ -1612,7 +1947,10 @@ def _render_compare_sarif(report: dict) -> str:
             "locations": [{
                 "physicalLocation": {
                     "artifactLocation": {"uri": report["source"]},
-                    "region": {"snippet": {"text": text}},
+                    "region": {
+                        "startLine": start_line,
+                        "snippet": {"text": text},
+                    },
                 },
             }],
             "partialFingerprints": {"captionqc/v1": fingerprint},
@@ -1631,6 +1969,7 @@ def _render_compare_sarif(report: dict) -> str:
                     "endOffsetMs": pair["end_offset_ms"],
                     "textSimilarity": pair["text_similarity"],
                 },
+                pair.get("source_line", 1),
             )
     for side, key in (("origem", "only_in_source"), ("referência", "only_in_reference")):
         for cue in report[key]:
@@ -1639,16 +1978,8 @@ def _render_compare_sarif(report: dict) -> str:
                 f"Legenda {cue['index']} só existe na {side}: {cue['text']}",
                 f"{key}-{cue['index']}", cue["text"],
                 {"side": side, "startMs": cue["start_ms"], "endMs": cue["end_ms"]},
+                cue.get("source_line", 1),
             )
-    rules = [
-        {
-            "id": code,
-            "name": "".join(part.title() for part in code.split("_")),
-            "shortDescription": {"text": _RULE_DESCRIPTIONS.get(code, code)},
-            "fullDescription": {"text": _RULE_DESCRIPTIONS.get(code, code)},
-        }
-        for code in codes
-    ]
     sarif = {
         "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
         "version": "2.1.0",
@@ -1657,7 +1988,7 @@ def _render_compare_sarif(report: dict) -> str:
                 "name": "CaptionQC",
                 "version": __version__,
                 "informationUri": "https://github.com/MuriloRip/captionqc",
-                "rules": rules,
+                "rules": _sarif_rules(codes),
             }},
             "results": results,
             "properties": {"mode": "compare", "summary": report["summary"]},
@@ -1668,7 +1999,7 @@ def _render_compare_sarif(report: dict) -> str:
 
 def _render_compare_csv(report: dict) -> str:
     output = io.StringIO(newline="")
-    writer = csv.writer(output)
+    writer = _SafeCsvWriter(output)
     writer.writerow([
         "source", "reference", "source_cue", "reference_cue",
         "source_start_ms", "source_end_ms", "reference_start_ms",
@@ -1707,7 +2038,7 @@ def _render_compare_csv(report: dict) -> str:
 
 def _render_compare_batch_csv(report: dict) -> str:
     output = io.StringIO(newline="")
-    writer = csv.writer(output)
+    writer = _SafeCsvWriter(output)
     writer.writerow([
         "relative_path", "status", "source", "reference", "source_cue",
         "reference_cue", "start_offset_ms", "end_offset_ms",
@@ -1767,12 +2098,8 @@ def _render_compare_batch_sarif(report: dict) -> str:
                 results.append(result)
         else:
             code = "unreadable_file" if entry.get("error") else "unmatched_cue"
-            rules.setdefault(code, {
-                "id": code,
-                "name": "".join(part.title() for part in code.split("_")),
-                "shortDescription": {"text": _RULE_DESCRIPTIONS.get(code, code)},
-                "fullDescription": {"text": _RULE_DESCRIPTIONS.get(code, code)},
-            })
+            for rule in _sarif_rules([code]):
+                rules.setdefault(rule["id"], rule)
             detail = entry.get("error") or (
                 f"arquivo sem correspondente na {entry['missing']}"
             )
@@ -1786,6 +2113,7 @@ def _render_compare_batch_sarif(report: dict) -> str:
                 "locations": [{
                     "physicalLocation": {
                         "artifactLocation": {"uri": entry["relative_path"]},
+                        "region": {"startLine": 1},
                     },
                 }],
                 "partialFingerprints": {"captionqc/v1": fingerprint},
@@ -1880,7 +2208,7 @@ Resultado geral: {summary['status']}</p>
 def render_rhythm_csv(report: dict) -> str:
     """One row per minute, for a single file, a batch or a comparison."""
     output = io.StringIO(newline="")
-    writer = csv.writer(output)
+    writer = _SafeCsvWriter(output)
     writer.writerow([
         "source", "minute", "start_ms", "end_ms", "cue_count", "char_count",
         "word_count", "speaking_ms", "silence_ms", "coverage_ratio",
@@ -1905,6 +2233,8 @@ def render_rhythm_csv(report: dict) -> str:
             (item["source"], item["summary"]["rhythm"])
             for item in report["files"] if not item.get("error")
         ]
+    elif report.get("error"):
+        series = []
     else:
         series = [(report["source"], report["summary"]["rhythm"])]
     for source, rhythm in series:
@@ -1928,7 +2258,7 @@ def render_csv(report: dict) -> str:
     if report.get("mode") == "compare_batch":
         return _render_compare_batch_csv(report)
     output = io.StringIO(newline="")
-    writer = csv.writer(output)
+    writer = _SafeCsvWriter(output)
     writer.writerow([
         "source", "format", "cue", "identifier", "settings", "start_ms",
         "end_ms", "duration_ms", "gap_to_next_ms", "line_count",
@@ -1945,29 +2275,12 @@ def render_csv(report: dict) -> str:
             ])
             continue
         for alert in item.get("summary", {}).get("rhythm", {}).get("alerts", []):
-            code = alert["code"]
-            if code not in codes:
-                codes.append(code)
-            fingerprint = hashlib.sha256(
-                f"{source}\0{code}\0{alert['minute']}\0{alert['metric']}".encode()
-            ).hexdigest()
-            results.append({
-                "ruleId": code,
-                "level": alert["severity"],
-                "message": {"text": alert["message"]},
-                "locations": [{
-                    "physicalLocation": {
-                        "artifactLocation": {"uri": source},
-                    },
-                }],
-                "partialFingerprints": {"captionqc/v1": fingerprint},
-                "properties": {
-                    "minute": alert["minute"],
-                    "metric": alert["metric"],
-                    "value": alert["value"],
-                    "limit": alert["limit"],
-                },
-            })
+            writer.writerow([
+                item.get("source", ""), item.get("format", ""), "", "", "",
+                alert["minute"] * 60_000, "", "", "", "", "", "", "",
+                alert["severity"], alert["code"], alert["message"],
+                "", "", "", "",
+            ])
         for cue in item["cues"]:
             writer.writerow([
                 item.get("source", ""),
@@ -1992,7 +2305,6 @@ def render_csv(report: dict) -> str:
                 cue.get("speaker", ""),
             ])
     return output.getvalue()
-
 
 
 def _rhythm_html(rhythm: dict) -> str:
@@ -2132,6 +2444,25 @@ def render_html(report: dict) -> str:
         return _render_compare_batch_html(report)
     if "files" in report:
         return _render_batch_html(report)
+    if report.get("error"):
+        return f"""<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>CaptionQC — {html.escape(report.get('source', ''))}</title>
+<style>
+body {{ font-family: system-ui, sans-serif; margin: 2rem; color: #1a1a1a; }}
+.status-error {{ color: #b3261e; font-weight: 600; }}
+</style>
+</head>
+<body>
+<h1>CaptionQC — relatório de qualidade de legendas</h1>
+<p>Arquivo: <strong>{html.escape(report.get('source', ''))}</strong>
+({html.escape(report.get('format', ''))})</p>
+<p class="status-error">Não foi possível ler: {html.escape(report['error'])}</p>
+</body>
+</html>
+"""
     summary = report["summary"]
     rows = []
     for cue in report["cues"]:
@@ -2315,7 +2646,12 @@ def _wrap_caption_text(text: str, thresholds: Thresholds) -> list[str] | None:
 
 def _split_candidate(cue: Cue, thresholds: Thresholds) -> tuple[Cue, Cue] | None:
     """Split one long cue only at punctuation and only with ample time."""
-    if any(TAG_RE.search(line) for line in cue.lines):
+    if any(
+        TAG_RE.search(line) or ASS_OVERRIDE_RE.search(line)
+        for line in cue.lines
+    ):
+        # Markup (HTML tags, ASS override/drawing blocks) carries
+        # positioning or timing for the whole cue; splitting would drop it.
         return None
     text = cue.visible_text
     too_long = (
@@ -2544,7 +2880,13 @@ def _render_sbv(cues: list[Cue]) -> str:
 
 
 def _render_ttml(cues: list[Cue]) -> str:
-    """Regenerate plain TTML; style/region names ride along as attributes."""
+    """Render TTML, preserving the original <head> and <tt> attributes.
+
+    Style/region names ride along as attributes on each <p>; when the
+    source had a <head> (styling, layout, metadata), it is emitted
+    verbatim with the original root attributes, so namespaces and style
+    definitions the cues reference keep working.
+    """
     rows = []
     for cue in cues:
         attrs = [
@@ -2559,11 +2901,27 @@ def _render_ttml(cues: list[Cue]) -> str:
             attrs.append(f'region="{html.escape(cue.speaker, quote=True)}"')
         text = "<br/>".join(html.escape(line) for line in cue.lines)
         rows.append(f"      <p {' '.join(attrs)}>{text}</p>")
+    head = next((cue.ttml_head for cue in cues if cue.ttml_head), "")
+    root_attrs = next(
+        (cue.ttml_root_attrs for cue in cues if cue.ttml_root_attrs), ""
+    )
+    if not root_attrs:
+        root_attrs = (
+            'xmlns="http://www.w3.org/ns/ttml" '
+            'xmlns:tts="http://www.w3.org/ns/ttml#styling" xml:lang="pt-BR"'
+        )
+    head_block = ""
+    if head:
+        indented = "\n".join(
+            "  " + line if line.strip() else line
+            for line in head.split("\n")
+        )
+        head_block = indented + "\n"
     return (
         '<?xml version="1.0" encoding="UTF-8"?>\n'
-        '<tt xmlns="http://www.w3.org/ns/ttml" '
-        'xmlns:tts="http://www.w3.org/ns/ttml#styling" xml:lang="pt-BR">\n'
-        "  <body>\n    <div>\n"
+        f"<tt {root_attrs}>\n"
+        + head_block
+        + "  <body>\n    <div>\n"
         + "\n".join(rows)
         + "\n    </div>\n  </body>\n</tt>\n"
     )

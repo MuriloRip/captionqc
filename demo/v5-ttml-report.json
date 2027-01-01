@@ -1,6 +1,6 @@
 {
   "tool": "CaptionQC",
-  "version": "5.0.0",
+  "version": "6.0.0",
   "profile": "padrao",
   "source": "demo.ttml",
   "format": "ttml",
@@ -120,7 +120,8 @@
       "identifier": "fala-1",
       "settings": "",
       "style": "padrao",
-      "speaker": "baixo"
+      "speaker": "baixo",
+      "source_line": 17
     },
     {
       "index": 2,
@@ -151,7 +152,8 @@
       "identifier": "fala-2",
       "settings": "",
       "style": "padrao",
-      "speaker": "baixo"
+      "speaker": "baixo",
+      "source_line": 18
     },
     {
       "index": 3,
@@ -171,7 +173,8 @@
       "identifier": "placa-1",
       "settings": "",
       "style": "placa",
-      "speaker": "topo"
+      "speaker": "topo",
+      "source_line": 19
     },
     {
       "index": 4,
@@ -192,7 +195,8 @@
       "identifier": "fala-3",
       "settings": "",
       "style": "padrao",
-      "speaker": "baixo"
+      "speaker": "baixo",
+      "source_line": 20
     }
   ]
 }

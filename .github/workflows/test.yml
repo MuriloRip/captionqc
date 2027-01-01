@@ -104,6 +104,8 @@ jobs:
           test "$code_ttml" -eq 1
           test "$code_sbv" -eq 1
           grep -q "Capítulo 1" /tmp/demo.fixed.ttml
+          grep -q "<head>" /tmp/demo.fixed.ttml
+          grep -q 'tts:fontSize="150%"' /tmp/demo.fixed.ttml
           grep -q "0:00:05.500,0:00:08.000" /tmp/demo.fixed.sbv
           set +e
           captionqc examples/demo.ass --fix /tmp/demo.fixed.ass
@@ -127,3 +129,14 @@ jobs:
           captionqc examples/demo.srt --max-chars-per-minute 200 --json /tmp/ritmo-alerta.json
           set -e
           python -c "import json; data=json.load(open('/tmp/ritmo-alerta.json')); assert data['summary']['rhythm']['alerts']"
+
+      - name: Run segmented drift demo
+        shell: bash
+        run: |
+          set +e
+          captionqc examples/corte-removido.srt --compare examples/referencia-corte.srt --json /tmp/segmentada.json --fix /tmp/corte-fixed.srt --fix-segmented-drift
+          code=$?
+          set -e
+          test "$code" -eq 1
+          python -c "import json; data=json.load(open('/tmp/segmentada.json')); model=data['summary']['segmented_drift_model']; assert model['correctable']; assert model['jumps_ms'] == [-5000]"
+          grep -q "00:03:02,000" /tmp/corte-fixed.srt

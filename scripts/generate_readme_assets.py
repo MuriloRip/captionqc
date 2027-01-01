@@ -273,6 +273,61 @@ def comparacao_lote() -> None:
     img.save(ASSETS / "comparacao-lote.png")
 
 
+def deriva_segmentada() -> None:
+    report = json.loads(
+        (ROOT / "demo" / "v6-segmented-compare.json").read_text(encoding="utf-8")
+    )
+    model = report["summary"]["segmented_drift_model"]
+    img = Image.new("RGB", (1560, 820), (255, 255, 255))
+    d = ImageDraw.Draw(img)
+    d.text((56, 44), "CaptionQC — corte removido no meio do vídeo",
+           font=font(SANS_BOLD, 36), fill=INK)
+    d.text((56, 102),
+           "Origem: corte-removido.srt · Referência: referencia-corte.srt · "
+           f"{len(model['segments'])} trechos · salto de {model['jumps_ms'][0]:+d} ms",
+           font=font(SANS, 24), fill=MUTED)
+    d.text((56, 142),
+           "Antes do corte a origem atrasa 400 ms; depois, adianta 4600 ms. "
+           "Um modelo só não explica os dois lados.",
+           font=font(SANS, 24), fill=MUTED)
+    chart = (120, 250, 1456, 620)
+    zero_y = 360
+    def y_for(offset: int) -> float:
+        return zero_y - offset / 18.0
+    d.line([(chart[0], zero_y), (chart[2], zero_y)], fill=BORDER, width=3)
+    d.text((chart[0] - 58, zero_y - 12), "0 ms", font=font(SANS, 20), fill=MUTED)
+    pairs = report["pairs"]
+    slot = (chart[2] - chart[0]) / len(pairs)
+    colors = {"ok": GREEN, "warning": (217, 119, 6), "error": RED}
+    for i, pair in enumerate(pairs):
+        x = chart[0] + i * slot + slot * 0.22
+        w = slot * 0.56
+        y = y_for(pair["start_offset_ms"])
+        top, bottom = min(y, zero_y), max(y, zero_y)
+        d.rectangle((x, top, x + w, bottom), fill=colors[pair["status"]])
+        label = f"{pair['start_offset_ms']:+d}"
+        if pair["start_offset_ms"] > 0:
+            d.text((x - 8, top - 34), label,
+                   font=font(SANS_BOLD, 19), fill=INK)
+        else:
+            d.text((x - 2, bottom - 32), label,
+                   font=font(SANS_BOLD, 19), fill=(255, 255, 255))
+        d.text((x + w / 2 - 14, chart[3] + 16), f"#{pair['source_index']}",
+               font=font(SANS, 20), fill=MUTED)
+    cut_x = chart[0] + 6 * slot
+    d.line([(cut_x, 230), (cut_x, chart[3])], fill=BLUE, width=4)
+    d.text((cut_x - 70, 196), "corte", font=font(SANS_BOLD, 24), fill=BLUE)
+    d.text((56, 700),
+           "captionqc corte-removido.srt --compare referencia-corte.srt "
+           "--fix alinhada.srt --fix-segmented-drift",
+           font=font(MONO, 23), fill=MUTED)
+    d.text((56, 744),
+           f"resíduo p95 do modelo segmentado: {model['residual_p95_ms']} ms · "
+           f"modelo global: {model['global_residual_p95_ms']} ms",
+           font=font(SANS, 23), fill=INK)
+    img.save(ASSETS / "deriva-segmentada.png")
+
+
 if __name__ == "__main__":
     ASSETS.mkdir(parents=True, exist_ok=True)
     fluxo()
@@ -280,4 +335,5 @@ if __name__ == "__main__":
     relatorio()
     comparacao()
     comparacao_lote()
+    deriva_segmentada()
     print("imagens geradas em", ASSETS)

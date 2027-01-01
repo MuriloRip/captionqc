@@ -76,6 +76,7 @@ dos dois arquivos e aponta a dessincronia de cada par:
 captionqc minha.srt --compare referencia.srt --json comparacao.json --html comparacao.html
 captionqc minha.srt --compare referencia.srt --fix minha-alinhada.srt
 captionqc minha.srt --compare referencia.srt --fix minha-alinhada.srt --fix-drift
+captionqc minha.srt --compare referencia.srt --fix minha-alinhada.srt --fix-segmented-drift
 ```
 
 O relatório separa três coisas que costumam se misturar:
@@ -90,12 +91,25 @@ O relatório separa três coisas que costumam se misturar:
   curva), e o relatório mostra intercepto, inclinação, fator de escala e
   resíduo do ajuste. É opt-in: sem a flag, `--fix` só desloca;
 - **legenda sem correspondente**: fala que só existe de um lado. Ela é
-  listada à parte e não desloca o pareamento das seguintes.
+  listada à parte e não desloca o pareamento das seguintes;
+- **corte removido ou inserido no meio**: o atraso dá um salto de uma vez,
+  em vez de crescer aos poucos. Com `--fix-segmented-drift`, a cópia é
+  corrigida por trechos, cada um com seu modelo de deslocamento/escala.
+  Só aplica com corte claro e confiante: pelo menos 8 pares alinhados,
+  4 por trecho, salto de pelo menos 750 ms e resíduo baixo. Sem isso, a
+  cópia sai sem essa correção e o terminal explica o motivo. O modelo
+  fica em `summary.segmented_drift_model` no JSON da comparação.
+
+![Deriva segmentada do CaptionQC: antes do corte a origem atrasa 400 ms, depois adianta 4600 ms, com salto de -5000 ms corrigido por trechos](docs/assets/deriva-segmentada.png)
 
 O alinhamento usa ordem, proximidade de tempo e semelhança de texto, então
 tradução também pareia. Deslocamento até 250 ms é ok, até 1000 ms é alerta e
 acima disso é erro; ajuste com `--sync-tolerance-ms` e `--sync-error-ms`.
 Legenda sem correspondente e erro de sincronia fazem o código de saída ser 1.
+Duração muito diferente da referência (`duration_mismatch`) é alerta e
+conta no status do par e do resumo, sem reprovar sozinha. A correção de
+deriva global também tem trava de confiança: menos de 5 pares, trecho
+menor que 30 s ou resíduo p95 acima de 500 ms não é corrigido.
 
 ![Comparação de sincronia do CaptionQC entre dessincronizada.srt e referencia.srt, com oito pares, deslocamento mediano de 1000 ms, deriva de 484 ms por minuto e uma fala só na origem](docs/assets/comparacao.png)
 
@@ -178,6 +192,8 @@ A pasta `examples/` traz material para testar sem procurar legenda:
 - `examples/comparacao/`: pastas `origem/` e `referencia/` para
   `--compare-dir`, com deriva, deslocamento constante, formatos diferentes
   entre os lados e arquivo sem correspondente dos dois lados.
+- `examples/corte-removido.srt` e `examples/referencia-corte.srt`: corte de
+  5 s removido no meio, para `--fix-segmented-drift`.
 
 ```bash
 captionqc examples/demo.srt --json demo/report.json --html demo/report.html --csv demo/report.csv --fix demo/demo.fixed.srt
@@ -191,6 +207,7 @@ captionqc examples/demo.ttml --json demo/v5-ttml-report.json --fix demo/demo.fix
 captionqc examples/demo.sbv --json demo/v5-sbv-report.json --fix demo/demo.fixed.sbv
 captionqc examples/comparacao/origem --compare-dir examples/comparacao/referencia --json demo/v5-compare-batch.json --html demo/v5-compare-batch.html --csv demo/v5-compare-batch.csv --sarif demo/v5-compare-batch.sarif
 captionqc examples/demo.srt --max-chars-per-minute 200 --max-chars-per-minute-error 300
+captionqc examples/corte-removido.srt --compare examples/referencia-corte.srt --json demo/v6-segmented-compare.json --fix demo/corte-removido.segmented-fixed.srt --fix-segmented-drift
 ```
 
 No SRT de demonstração são 3 legendas ok, 1 alerta e 2 erros: uma legenda
@@ -238,7 +255,11 @@ perfil, limites usados, resumo e os dados de cada legenda; no lote, guarda
 também a lista de arquivos. O HTML é um arquivo único, sem JavaScript. O CSV
 tem uma linha por legenda, com código de cada problema, para abrir em
 planilha e filtrar. O SARIF 2.1.0 leva os mesmos achados para ferramentas de
-CI e revisão de código, com regra, nível, arquivo, legenda e tempos.
+CI e revisão de código, com regra, nível, arquivo, legenda, linha de
+origem (`startLine`) e tempos. Célula de CSV que começaria como fórmula
+em planilha (`=`, `+`, `-`, `@`) é neutralizada com apóstrofo. Arquivo
+único ilegível gera os relatórios pedidos marcando o erro e sai com
+código 2, sem quebrar a geração de HTML/CSV/SARIF/ritmo.
 
 | Código | Significado |
 | ---: | --- |
@@ -262,7 +283,7 @@ Com `--fix` ou `--fix-dir`, o CaptionQC grava outro arquivo aplicando apenas:
 
 A divisão é sempre opt-in: `--split-long` exige `--fix` ou `--fix-dir` e não
 acontece na auditoria comum. Ela só divide quando existe pontuação natural,
-não há tags no texto, cada parte cabe nas linhas recomendadas e as duas
+não há tags nem bloco de override ASS no texto, cada parte cabe nas linhas recomendadas e as duas
 mantêm duração mínima recomendada, intervalo mínimo e velocidade de leitura
 recomendada. Sem essas condições, a legenda fica intacta. O texto não é
 reescrito; só ganha uma fronteira de legenda e quebras de linha.
@@ -271,7 +292,11 @@ No WebVTT, identificador da legenda e posicionamento/estilo (`cue settings`,
 como `align:center` ou `line:90%`) são preservados na cópia. No ASS/SSA, a
 cópia preserva estilo, nome de quem fala, os demais campos do evento e as
 tags de posicionamento; linhas `Comment` de produção não viram legenda nem
-entram na cópia. Na comparação, `--fix` desloca todas as legendas pelo
+entram na cópia. `\N` é quebra de linha e `\n` é quebra suave (espaço);
+campo `Text` fora do fim do `Format` é lido sem perder vírgulas do texto.
+No TTML, a cópia preserva o `<head>` original (estilos, layout e
+metadados) e os atributos do `<tt>`. Arquivo em windows-1252 é lido e a
+cópia corrigida sai em UTF-8. Na comparação, `--fix` desloca todas as legendas pelo
 deslocamento sistemático mediano antes das outras correções seguras. Na divisão, a
 segunda parte recebe identificador derivado para não duplicar o original.
 Ele não tenta ressincronizar com a fala. Quando remover a sobreposição
@@ -289,11 +314,14 @@ relatório. Saída nunca sobrescreve a entrada.
   produção não são mantidos.
 - TTML/DFXP: lê os `<p>` e os tempos; não interpreta layout, animação nem
   regras de estilo além de guardar nome de estilo e região. A cópia
-  corrigida é TTML simples, sem o `<head>` original. Arquivo com
-  `DOCTYPE`/`ENTITY` é recusado.
-- A correção de deriva assume atraso afim no tempo (deslocamento +
-  escala). Corte de cena removido no meio do vídeo não é isso: o resíduo
-  do ajuste no relatório mostra quando o modelo não explica os pares.
+  corrigida preserva `<head>` e atributos do `<tt>`, mas regenera o
+  `<body>` com tempos absolutos; estrutura de `<div>` aninhada não é
+  mantida. Arquivo com `DOCTYPE`/`ENTITY` é recusado.
+- A correção de deriva global assume atraso afim no tempo (deslocamento +
+  escala). A segmentada cobre até 4 trechos com salto claro; corte sem
+  pares suficientes dos dois lados, ou vários cortes pequenos, não é
+  corrigido — o resíduo no relatório mostra quando o modelo não explica
+  os pares.
 - Não sabe se a quebra de linha faz sentido na frase.
 - Arquivo VTT precisa do cabeçalho `WEBVTT`; bloco malformado gera erro em vez
   de ser ignorado em silêncio.
@@ -307,8 +335,8 @@ python3 -m unittest discover -s tests -v
 
 A CI roda os testes em Python 3.10, 3.11 e 3.12, instala o pacote e executa
 os exemplos, incluindo lote, SARIF, divisão opt-in, ASS com ritmo,
-comparação de sincronia, correção de deriva, TTML/SBV, comparação em lote e
-alerta de ritmo. Para contribuir, veja
+comparação de sincronia, correção de deriva global e segmentada, TTML/SBV
+com `<head>` preservado, comparação em lote e alerta de ritmo. Para contribuir, veja
 [CONTRIBUTING.md](CONTRIBUTING.md). Mudanças por versão estão no
 [CHANGELOG.md](CHANGELOG.md); relatos de segurança seguem
 [SECURITY.md](SECURITY.md).
