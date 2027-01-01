@@ -10,6 +10,8 @@ Serve para revisar legenda de vídeo, curso, streaming ou conteúdo acessível
 antes de publicar. Roda na sua máquina, usa só a biblioteca padrão do Python
 e não envia arquivo nenhum para fora.
 
+![Fluxo do CaptionQC: uma legenda SRT ou VTT, ou uma pasta de legendas, passa pela auditoria de velocidade, duração, linhas, sobreposição e intervalo, gerando relatórios e, opcionalmente, uma cópia com correções seguras](docs/assets/fluxo.png)
+
 ## Instalação
 
 Requer Python 3.10 ou mais novo.
@@ -103,6 +105,13 @@ No SRT de demonstração são 3 legendas ok, 1 alerta e 2 erros: uma legenda
 rápida e longa demais, uma sobreposição de 500 ms e um intervalo de 40 ms. A
 cópia corrigida remove a sobreposição deixando 80 ms de intervalo. Os
 relatórios gerados ficam em `demo/`.
+
+![Terminal executando o CaptionQC no arquivo examples/demo.srt, com 3 legendas ok, 1 alerta e 2 erros, além dos caminhos dos relatórios JSON, HTML e CSV e da cópia corrigida](docs/assets/terminal.png)
+
+O relatório HTML mostra cada legenda com tempo, duração, intervalo,
+velocidade de leitura, status, texto e motivo do problema:
+
+![Relatório HTML do CaptionQC para demo.srt, com seis legendas em tabela, três ok, um alerta de intervalo curto e dois erros por velocidade, linha longa e sobreposição](docs/assets/relatorio-html.png)
 
 ## O que é verificado
 
